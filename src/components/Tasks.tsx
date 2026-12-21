@@ -9,7 +9,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Task } from "../../shared/domain";
 import { addDays, fmtMin, taskActual, taskRemaining } from "../../shared/domain";
 import { t as i18n } from "../lib/i18n";
@@ -69,6 +69,7 @@ export function TaskCard({
           </div>
           <button
             className="task-title"
+            data-task-id={t.id}
             onClick={() => {
               setSelected(t.id);
               setCapture(false);
@@ -243,7 +244,7 @@ export function Capture({ onSaved }: { onSaved: (onDate: string | null) => void 
     : schedule === "tomorrow" ? addDays(day, 1)
     : schedule === "custom" || schedule === "fixed" ? customDate : null;
   return (
-    <section className="editor capture" aria-label="新增任務">
+    <section className="editor capture" aria-label="新增任務" tabIndex={-1}>
       <div className="section-heading">
         <h2>先記下來</h2>
         <button
@@ -405,7 +406,7 @@ export function Capture({ onSaved }: { onSaved: (onDate: string | null) => void 
             此任務是複習，學習後自動留下紀錄
           </label>
         </details>
-        <div className="form-footer">
+        <div className="form-footer capture-footer">
           <span aria-live="polite">{schedule === "fixed" ? `儲存後安排在 ${onDate} ${fixedTime}${remindAtStart ? "，並在到時提醒你。" : "。"}` : onDate ? `儲存後安排在 ${onDate}。` : schedule === "custom" ? "請選擇日期。" : "先存到未安排，稍後再決定時間。"}</span>
           <button className="primary" disabled={busy || !title.trim()}>
             儲存任務 <ArrowRight size={15} />
@@ -445,32 +446,66 @@ export function TasksPage({
     setNotice,
   } = useUI();
 
+  const strip = useRef<HTMLDivElement>(null);
+  const [overflow, setOverflow] = useState({ start: false, end: false });
+  useEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const measure = () =>
+      setOverflow({
+        start: el.scrollLeft > 1,
+        end: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
+      });
+    measure();
+    el.addEventListener("scroll", measure, { passive: true });
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      el.removeEventListener("scroll", measure);
+      observer.disconnect();
+    };
+  }, []);
+
   return (
     <>
       <div className="task-toolbar">
-        <div className="tabs task-filter-tabs" role="group" aria-label="任務篩選">
-          {[
-            ["open", "所有未完成"],
-            ["unscheduled", "未安排"],
-            ["week", "本週"],
-            ["month", "本月"],
-            ["progress", "進行中"],
-            ["scheduled", "已安排"],
-            ["completed", "已完成"],
-            ["cancelled", "已取消"],
-          ].map(([v, l]) => (
-            <button
-              key={v}
-              className={filter === v ? "selected" : ""}
-              aria-pressed={filter === v}
-              onClick={(event) => {
-                setFilter(v);
-                event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-              }}
-            >
-              {l}
-            </button>
-          ))}
+        <div
+          className="task-filter-scroll"
+          data-more-start={overflow.start || undefined}
+          data-more-end={overflow.end || undefined}
+        >
+          <div
+            ref={strip}
+            className="tabs task-filter-tabs"
+            role="group"
+            aria-label="任務篩選"
+          >
+            {[
+              ["open", "所有未完成"],
+              ["unscheduled", "未安排"],
+              ["week", "本週"],
+              ["month", "本月"],
+              ["progress", "進行中"],
+              ["scheduled", "已安排"],
+              ["completed", "已完成"],
+              ["cancelled", "已取消"],
+            ].map(([v, l]) => (
+              <button
+                key={v}
+                className={filter === v ? "selected" : ""}
+                aria-pressed={filter === v}
+                onClick={(event) => {
+                  setFilter(v);
+                  event.currentTarget.scrollIntoView({
+                    block: "nearest",
+                    inline: "nearest",
+                  });
+                }}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
       {["completed", "cancelled"].includes(filter) ? (
