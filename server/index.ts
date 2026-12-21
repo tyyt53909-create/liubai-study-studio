@@ -9,6 +9,7 @@ import exams from "./routes/exams.ts";
 import history from "./routes/history.ts";
 import reminders, { startReminderWorker } from "./routes/reminders.ts";
 import reviews from "./routes/reviews.ts";
+import schedule from "./routes/schedule.ts";
 import sessions from "./routes/sessions.ts";
 import settings from "./routes/settings.ts";
 import state from "./routes/state.ts";
@@ -59,6 +60,7 @@ app.use(
   settings,
   reminders,
   exams,
+  schedule,
   backup,
 );
 app.use("/api", (_req, res) => res.status(404).json({ error: "找不到此功能" }));

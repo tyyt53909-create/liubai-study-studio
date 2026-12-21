@@ -147,6 +147,8 @@ export interface Snapshot {
   locale: "zh-Hant" | "en";
   now: string;
   pushKey: string | null;
+  schedule_blocks?: import("./schedule.ts").ScheduleBlock[];
+  schedule_templates?: import("./schedule.ts").ScheduleTemplate[];
 }
 export const labels = {
   TODO: "待開始",

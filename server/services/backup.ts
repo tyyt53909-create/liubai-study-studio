@@ -143,6 +143,34 @@ const settingsRow = z.object({
   }),
   locale: z.enum(["zh-Hant", "en"]),
 });
+const scheduleKind = z.enum(["STUDY", "FIXED", "BREAK", "OTHER"]);
+const scheduleTemplateRow = z.object({
+  id,
+  title: text(200).min(1),
+  weekdays: z.array(z.coerce.number().int().min(1).max(7)).min(1).max(7),
+  start_minute: z.coerce.number().int().min(0).max(1439),
+  end_minute: z.coerce.number().int().min(1).max(1440),
+  kind: scheduleKind,
+  subject_id: id.nullable(),
+  notes: nullableText(2000),
+  active: z.boolean(),
+  created_at: instant,
+  updated_at: instant,
+});
+const scheduleBlockRow = z.object({
+  id,
+  on_date: date,
+  start_minute: z.coerce.number().int().min(0).max(1439),
+  end_minute: z.coerce.number().int().min(1).max(1440),
+  title: text(200).min(1),
+  kind: scheduleKind,
+  task_id: id.nullable(),
+  subject_id: id.nullable(),
+  notes: nullableText(2000),
+  template_id: id.nullable(),
+  created_at: instant,
+  updated_at: instant,
+});
 
 export const backupSchema = z.object({
   version: z.literal(BACKUP_VERSION),
@@ -160,6 +188,8 @@ export const backupSchema = z.object({
   reviews: z.array(reviewRow).max(50000),
   reminders: z.array(reminderRow).max(20000).optional().default([]),
   task_events: z.array(eventRow).max(200000).optional().default([]),
+  schedule_templates: z.array(scheduleTemplateRow).max(2000).optional().default([]),
+  schedule_blocks: z.array(scheduleBlockRow).max(50000).optional().default([]),
   settings: settingsRow,
 });
 
@@ -178,6 +208,8 @@ const STUDY_TABLES = [
   "reviews",
   "reminders",
   "task_events",
+  "schedule_templates",
+  "schedule_blocks",
 ] as const;
 
 function serialize(row: Record<string, unknown>) {
@@ -254,6 +286,14 @@ export async function exportBackup(c: PoolClient) {
       c,
       "SELECT id, task_id, kind, occurred_at, session_id, before_plan, after_plan FROM task_events ORDER BY occurred_at, id",
     ),
+    schedule_templates: await rows(
+      c,
+      "SELECT id, title, weekdays, start_minute, end_minute, kind, subject_id, notes, active, created_at, updated_at FROM schedule_templates ORDER BY created_at, id",
+    ),
+    schedule_blocks: await rows(
+      c,
+      "SELECT id, on_date, start_minute, end_minute, title, kind, task_id, subject_id, notes, template_id, created_at, updated_at FROM schedule_blocks ORDER BY on_date, start_minute, id",
+    ),
     settings: {
       routine: settings.routine,
       locale: settings.locale === "en" ? "en" : "zh-Hant",
@@ -291,6 +331,14 @@ function assertIntegrity(snapshot: BackupSnapshot) {
   unique(
     snapshot.sessions.map((row) => row.id),
     "學習時段",
+  );
+  unique(
+    snapshot.schedule_templates.map((row) => row.id),
+    "固定作息",
+  );
+  unique(
+    snapshot.schedule_blocks.map((row) => row.id),
+    "日程時段",
   );
   const subjects = new Set(snapshot.subjects.map((row) => row.id));
   const topics = new Map(snapshot.topics.map((row) => [row.id, row]));
@@ -364,6 +412,30 @@ function assertIntegrity(snapshot: BackupSnapshot) {
     if (!tasks.has(event.task_id))
       throw new Problem("備份檔的歷史紀錄找不到對應任務，原有資料保持不變。");
   }
+  const templates = new Set(snapshot.schedule_templates.map((row) => row.id));
+  for (const template of snapshot.schedule_templates) {
+    if (template.end_minute <= template.start_minute)
+      throw new Problem("備份檔的固定作息時間不正確，原有資料保持不變。");
+    if (template.subject_id && !subjects.has(template.subject_id))
+      throw new Problem("備份檔的固定作息找不到對應科目，原有資料保持不變。");
+  }
+  const templateDays = new Set<string>();
+  for (const block of snapshot.schedule_blocks) {
+    if (block.end_minute <= block.start_minute)
+      throw new Problem("備份檔的日程時段時間不正確，原有資料保持不變。");
+    if (block.task_id && !tasks.has(block.task_id))
+      throw new Problem("備份檔的日程時段找不到對應任務，原有資料保持不變。");
+    if (block.subject_id && !subjects.has(block.subject_id))
+      throw new Problem("備份檔的日程時段找不到對應科目，原有資料保持不變。");
+    if (block.template_id && !templates.has(block.template_id))
+      throw new Problem("備份檔的日程時段找不到對應固定作息，原有資料保持不變。");
+    if (block.template_id) {
+      const key = `${block.template_id}:${block.on_date}`;
+      if (templateDays.has(key))
+        throw new Problem("備份檔有重複的固定作息時段，原有資料保持不變。");
+      templateDays.add(key);
+    }
+  }
   return examTasks;
 }
 
@@ -410,6 +482,8 @@ export function parseBackup(body: unknown): BackupSnapshot {
 export async function restoreBackup(c: PoolClient, snapshot: BackupSnapshot) {
   const examTasks = assertIntegrity(snapshot);
   await setTriggers(c, false);
+  await c.query("DELETE FROM schedule_blocks");
+  await c.query("DELETE FROM schedule_templates");
   await c.query("DELETE FROM exam_tasks");
     await c.query("DELETE FROM reviews");
     await c.query("DELETE FROM intervals");
@@ -637,6 +711,68 @@ export async function restoreBackup(c: PoolClient, snapshot: BackupSnapshot) {
         row.after_plan,
       ]),
       ["before_plan", "after_plan"],
+    );
+    await insertRows(
+      c,
+      "schedule_templates",
+      [
+        "id",
+        "title",
+        "weekdays",
+        "start_minute",
+        "end_minute",
+        "kind",
+        "subject_id",
+        "notes",
+        "active",
+        "created_at",
+        "updated_at",
+      ],
+      snapshot.schedule_templates.map((row) => [
+        row.id,
+        row.title,
+        row.weekdays,
+        row.start_minute,
+        row.end_minute,
+        row.kind,
+        row.subject_id,
+        row.notes,
+        row.active,
+        row.created_at,
+        row.updated_at,
+      ]),
+    );
+    await insertRows(
+      c,
+      "schedule_blocks",
+      [
+        "id",
+        "on_date",
+        "start_minute",
+        "end_minute",
+        "title",
+        "kind",
+        "task_id",
+        "subject_id",
+        "notes",
+        "template_id",
+        "created_at",
+        "updated_at",
+      ],
+      snapshot.schedule_blocks.map((row) => [
+        row.id,
+        row.on_date,
+        row.start_minute,
+        row.end_minute,
+        row.title,
+        row.kind,
+        row.task_id,
+        row.subject_id,
+        row.notes,
+        row.template_id,
+        row.created_at,
+        row.updated_at,
+      ]),
     );
     await c.query(
       "UPDATE settings SET routine=$1::jsonb, locale=$2 WHERE id=1",

@@ -1,6 +1,7 @@
 /** Top-level workspace tabs, in the same order as the main navigation. */
 export const WORKSPACE_TABS = [
   "today",
+  "schedule",
   "tasks",
   "exams",
   "reviews",

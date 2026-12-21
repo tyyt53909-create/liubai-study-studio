@@ -3,6 +3,7 @@ export type Locale = "zh-Hant" | "en";
 const zh = {
   nav: {
     today: "今天",
+    schedule: "日程",
     tasks: "任務池",
     exams: "考試",
     reviews: "複習",
@@ -141,6 +142,7 @@ const zh = {
 const en = {
   nav: {
     today: "Today",
+    schedule: "Schedule",
     tasks: "Tasks",
     exams: "Exams",
     reviews: "Reviews",

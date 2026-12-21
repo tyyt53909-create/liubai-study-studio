@@ -4,6 +4,7 @@ import { WORKSPACE_TABS } from "../lib/shortcuts";
 
 const TAB_NAMES: Record<(typeof WORKSPACE_TABS)[number], string> = {
   today: "今天",
+  schedule: "日程",
   tasks: "任務池",
   exams: "考試",
   reviews: "複習",
@@ -51,7 +52,7 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
     ["N", "開啟快速記下"],
     ["Ctrl + K 或 ⌘ K", "開啟快速記下"],
     [
-      "1 – 8",
+      "1 – 9",
       WORKSPACE_TABS.map((tab, index) => `${index + 1} ${TAB_NAMES[tab]}`).join(
         " · ",
       ),

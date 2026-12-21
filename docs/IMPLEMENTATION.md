@@ -32,9 +32,15 @@
 - `GET /api/reviews/workspace` 按需列出到期／今天、即將到來、未安排的複習任務，以及「耐未溫過嘅課題」。上次時間取 Review 與該科目／Topic 實際學習區間的最晚者，從未留下紀錄的課題排在最前。
 - `POST /api/reviews/schedule` 由使用者選擇日期後建立 `is_review: true` 的後續任務，保留原科目與 Topic；時間桶依 `subjects.system_key` 判斷英文，不看顯示名稱。可選提醒，預設不提醒。
 
+## 日程與時段
+
+- `009-schedule-blocks.sql`：`schedule_blocks` 以香港日期與 `start_minute`／`end_minute` 記錄一天裡的時段；`schedule_templates` 保存每週重複作息。套用到一天或一週時以 `(template_id, on_date)` 保持 idempotent；改動或刪除單日實例不會改寫範本。任務或科目刪除時，時段上的外鍵改為空白。
+- `/api/schedule/blocks` 與 `/api/schedule/templates` 提供建立、按日期範圍讀取、更新、快速移動與刪除；`POST /api/schedule/templates/apply` 套用有效範本。
+- `/api/state` 帶出當日 `schedule_blocks` 與全部 `schedule_templates`，讓「今天」能顯示已排時段與今日時間表。
+
 ## 學習資料備份與每週回顧
 
-- `GET /api/backup/export` 匯出有版本的學習快照：科目、課題、考試與關聯、任務、安排、子項、學習時段、計時區間、複習、提醒、任務事件，以及日常設定與介面語言。不包含密碼、登入 session、推送訂閱或提醒 claim token。
+- `GET /api/backup/export` 匯出有版本的學習快照：科目、課題、考試與關聯、任務、安排、子項、學習時段、計時區間、複習、提醒、任務事件、日程時段與固定作息，以及日常設定與介面語言。不包含密碼、登入 session、推送訂閱或提醒 claim token。舊備份若沒有日程欄位，還原時視為空白日程。
 - `POST /api/backup/restore` 以 Zod 檢查版本與欄位，並限制備份大小。還原在同一交易內取代學習資料，保留目前登入與密碼；格式錯誤、不支援版本或寫入失敗時整筆回滾，原有資料保持不變。
 - 日常設定可下載 `liubai-backup-YYYY-MM-DD.json`，選擇檔案後先看匯出時間與科目、考試、任務、時段、複習數量，再確認還原。
 - `GET /api/history/weeks` 以香港時區、星期一至星期日彙總本週及之前三週的實際分鐘、完成任務數，以及各科目目前名稱的實際分鐘。
