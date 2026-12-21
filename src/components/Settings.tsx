@@ -2,13 +2,19 @@ import {
   Bell,
   CalendarClock,
   Copy,
+  Download,
   KeyRound,
   Languages,
   LogOut,
   Smartphone,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { Reminder, Routine, Task } from "../../shared/domain";
+import { useEffect, useRef, useState } from "react";
+import { isoDay, type Reminder, type Routine, type Task } from "../../shared/domain";
+import {
+  BACKUP_MAX_BYTES,
+  previewBackup,
+  type BackupPreview,
+} from "../../shared/ownership";
 import type { Locale } from "../lib/i18n";
 import { t } from "../lib/i18n";
 
@@ -359,6 +365,8 @@ export function RoutineSettings() {
         </div>
       </section>
 
+      <BackupSection />
+
       <section className="settings-section">
         <h2>
           <KeyRound size={18} /> {st.passwordTitle}
@@ -448,6 +456,162 @@ export function RoutineSettings() {
         </button>
       </section>
     </>
+  );
+}
+
+function BackupSection() {
+  const { s, busy, run, setNotice } = useUI();
+  const st = t(s.locale).settings;
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<BackupPreview | null>(null);
+  const [snapshot, setSnapshot] = useState<unknown>(null);
+  const [armed, setArmed] = useState(false);
+
+  function clearFile() {
+    setPreview(null);
+    setSnapshot(null);
+    setArmed(false);
+    if (fileRef.current) fileRef.current.value = "";
+  }
+
+  async function exportBackup() {
+    const response = await fetch("/api/backup/export");
+    const text = await response.text();
+    let body: { error?: string; exported_at?: string } = {};
+    try {
+      body = text ? JSON.parse(text) : {};
+    } catch {
+      body = {};
+    }
+    if (response.status === 401) {
+      window.dispatchEvent(new Event("study-auth-required"));
+      throw new Error(body.error || "請先登入私人學習空間");
+    }
+    if (!response.ok) throw new Error(body.error || "暫時無法匯出");
+    const day = isoDay(body.exported_at || new Date().toISOString());
+    const url = URL.createObjectURL(
+      new Blob([text], { type: "application/json" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `liubai-backup-${day}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  async function readFile(file: File | undefined) {
+    setArmed(false);
+    setPreview(null);
+    setSnapshot(null);
+    if (!file) return;
+    if (file.size > BACKUP_MAX_BYTES) {
+      setNotice(st.fileTooLarge);
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
+    const text = await file.text();
+    try {
+      const data = JSON.parse(text) as unknown;
+      setPreview(previewBackup(data));
+      setSnapshot(data);
+    } catch (error) {
+      setNotice(
+        error instanceof SyntaxError ? st.badJson : (error as Error).message,
+      );
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  }
+
+  const counts = preview
+    ? [
+        [st.subjectCount, preview.subjects],
+        [st.examCount, preview.exams],
+        [st.taskCount, preview.tasks],
+        [st.sessionCount, preview.sessions],
+        [st.reviewCount, preview.reviews],
+      ]
+    : [];
+
+  return (
+    <section className="settings-section" aria-labelledby="backup-title">
+      <h2 id="backup-title">
+        <Download size={18} /> {st.backupTitle}
+      </h2>
+      <p>{st.backupHelp}</p>
+      <div className="settings-actions">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => run(exportBackup, () => setNotice(st.backupDownloaded))}
+        >
+          {st.exportBackup}
+        </button>
+      </div>
+      <label className="backup-file">
+        {st.chooseBackup}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          disabled={busy}
+          onChange={(event) => {
+            void readFile(event.target.files?.[0]);
+          }}
+        />
+      </label>
+      {preview && (
+        <dl className="backup-preview" aria-live="polite">
+          <div>
+            <dt>{st.exportedAt}</dt>
+            <dd>
+              <time dateTime={preview.exported_at}>
+                {humanDate(preview.exported_at, s.locale)}
+              </time>
+            </dd>
+          </div>
+          {counts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {preview && !armed && (
+        <div className="settings-actions">
+          <button type="button" disabled={busy} onClick={() => setArmed(true)}>
+            {st.restoreBackup}
+          </button>
+          <button type="button" className="small" disabled={busy} onClick={clearFile}>
+            {st.cancelRestore}
+          </button>
+        </div>
+      )}
+      {preview && armed && (
+        <div className="exam-confirm backup-confirm" role="group" aria-label={st.confirmRestore}>
+          <span>{st.restoreHelp}</span>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() =>
+              run(
+                () => api("/backup/restore", "POST", snapshot),
+                () => {
+                  clearFile();
+                  setNotice(st.restored);
+                },
+              )
+            }
+          >
+            {st.confirmRestore}
+          </button>
+          <button type="button" className="small" disabled={busy} onClick={() => setArmed(false)}>
+            {st.cancelRestore}
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 
