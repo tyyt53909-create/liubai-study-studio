@@ -1,6 +1,7 @@
 import {
   BookOpen,
   CalendarDays,
+  Check,
   GraduationCap,
   History,
   Layers,
@@ -67,6 +68,48 @@ function App() {
   const [notice, setNotice] = useState("");
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+  const addTaskButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!selected && !capture) return;
+    const dismiss = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      if (e.defaultPrevented) return;
+      const panel = document.querySelector<HTMLElement>(
+        capture ? ".editor.capture" : ".editor.task-detail",
+      );
+      const target = e.target as HTMLElement | null;
+      const field = target?.closest<
+        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+      >("input:not([type=checkbox]):not([type=radio]), textarea, select");
+      if (field && !panel?.contains(field)) return;
+      e.preventDefault();
+      // First Escape only leaves a field that holds typed text, so a draft is
+      // never discarded by a single key press.
+      const typed =
+        field instanceof HTMLTextAreaElement ||
+        (field instanceof HTMLInputElement &&
+          ["text", "search", "number"].includes(field.type));
+      if (field && typed && field.value) {
+        field.blur();
+        panel?.focus();
+        return;
+      }
+      if (capture) {
+        setCapture(false);
+        addTaskButton.current?.focus();
+      } else {
+        const id = selected;
+        setSelected(null);
+        requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLElement>(`[data-task-id="${id}"]`)
+            ?.focus(),
+        );
+      }
+    };
+    window.addEventListener("keydown", dismiss);
+    return () => window.removeEventListener("keydown", dismiss);
+  }, [selected, capture]);
   async function refresh() {
     const version = ++fetchVersion.current;
     const data = await api(
@@ -201,12 +244,16 @@ function App() {
         return a.priority_date === day ? -1 : 1;
       return b.created_at.localeCompare(a.created_at);
     });
-  const planTask = (t: Task, level: Level, on_date = day) =>
-    api("/tasks/" + t.id + "/plan", "PUT", {
-      level,
+  const planTask = (t: Task, level: Level, on_date = day) => {
+    const p = s.plans.find((p) => p.task_id === t.id);
+    const keepFixed = level === "DAY" && p?.level === "FIXED";
+    return api("/tasks/" + t.id + "/plan", "PUT", {
+      level: keepFixed ? "FIXED" : level,
       on_date: level === "UNSCHEDULED" ? null : on_date,
-      fixed_time: level === "FIXED" ? "20:00" : null,
+      fixed_time: keepFixed ? p.fixed_time : level === "FIXED" ? "20:00" : null,
+      remind_at_start: keepFixed ? !!p.remind_at_start : undefined,
     });
+  };
   const togglePriority = (t: Task) =>
     api("/tasks/" + t.id + "/priority", "PUT", {
       priority_date: t.priority_date === day ? null : day,
@@ -258,8 +305,18 @@ function App() {
         },
       }}
     >
-      <div className="app-shell">
+      <div className={"app-shell" + (activeTask ? " has-active-bar" : "")}>
         <aside className="sidebar">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">
+              <Leaf size={20} />
+            </span>
+            <span>
+              {dict.brand}
+              <small>{dict.brandSub}</small>
+            </span>
+          </div>
+          <p className="sidebar-caption">{dict.brandCaption}</p>
           <nav aria-label={s.locale === "en" ? "Main" : "主導覽"}>
             {navKeys.map(([key, Icon]) => (
               <button
@@ -316,7 +373,9 @@ function App() {
               />
             )}
             <button
+              ref={addTaskButton}
               className="primary"
+              aria-expanded={capture}
               onClick={() => {
                 setCapture(!capture);
                 setSelected(null);
@@ -374,7 +433,7 @@ function App() {
           <footer className="content-footer">留一點空間，給真正的學習。</footer>
         </main>
         {activeTask && (
-          <div className="active-bar" aria-label="目前學習">
+          <div className="active-bar" role="region" aria-label="目前學習">
             <button
               className="active-title"
               onClick={() => {
@@ -439,6 +498,23 @@ function App() {
               }
             >
               暫時停止
+            </button>
+            <button
+              className="active-complete"
+              disabled={busy}
+              aria-label={`完成「${activeTask.title}」`}
+              onClick={() =>
+                run(
+                  () =>
+                    api("/tasks/" + activeTask.id + "/action", "POST", {
+                      action: "complete",
+                    }),
+                  () => setNotice(`已完成「${activeTask.title}」。`),
+                )
+              }
+            >
+              <Check size={16} />
+              <span>完成</span>
             </button>
           </div>
         )}

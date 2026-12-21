@@ -3,6 +3,7 @@ import {
   finishEstimate,
   fmtMin,
   isoDay,
+  overdueTasks,
   taskRemaining,
 } from "../../shared/domain";
 
@@ -122,6 +123,7 @@ export function TodayPage({
   const unscheduled = open.filter(
     (t) => s.plans.find((p) => p.task_id === t.id)?.level === "UNSCHEDULED",
   );
+  const overdue = overdueTasks(s, day).filter((t) => t.id !== activeTask?.id);
   return (
     <>
       {activeTask && (
@@ -188,6 +190,23 @@ export function TodayPage({
                 !["COMPLETED", "CANCELLED"].includes(t.status),
             )}
           />
+          {overdue.length > 0 && (
+            <section className="overdue-section" aria-label="之前未完成">
+              <div className="section-heading">
+                <h3>
+                  之前未完成 <span className="count">{overdue.length}</span>
+                </h3>
+              </div>
+              <p className="hint">
+                保留原本日期，不計入今天的容量；開始或改到今天後才會計入。
+              </p>
+              <div className="task-list">
+                {overdue.map((t) => (
+                  <TaskCard key={t.id} t={t} />
+                ))}
+              </div>
+            </section>
+          )}
         </section>
         <aside className="today-aside">
           <div className="section-heading">
