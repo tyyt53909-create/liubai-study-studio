@@ -43,10 +43,16 @@ app.post("/api/tasks/:id/action", async (req, res) => {
     }
     if (action === "start" || action === "resume") {
       const today = isoDay(at);
-      await c.query(
-        "UPDATE plans SET level='DAY',on_date=$2,fixed_time=NULL,remind_at_start=false WHERE task_id=$1 AND NOT(level IN ('DAY','FIXED') AND on_date=$2)",
+      const moved = await c.query(
+        "UPDATE plans SET level=CASE WHEN level='FIXED' THEN 'FIXED' ELSE 'DAY' END,on_date=$2,fixed_time=CASE WHEN level='FIXED' THEN fixed_time END,remind_at_start=(level='FIXED' AND remind_at_start) WHERE task_id=$1 AND NOT(level IN ('DAY','FIXED') AND on_date=$2)",
         [taskId, today],
       );
+      // The task is starting now, so a linked reminder whose time has already passed today is moot.
+      if (moved.rowCount)
+        await c.query(
+          "UPDATE reminders SET status='delivered',delivered_at=$2 WHERE task_id=$1 AND source='fixed' AND due_at<=$2 AND status='pending'",
+          [taskId, at],
+        );
       if (active) {
         if (active.task_id !== taskId)
           throw new Problem("請先暫時停止目前的學習，再開始另一個任務");
