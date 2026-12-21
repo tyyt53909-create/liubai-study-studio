@@ -19,6 +19,7 @@ import {
 
 import { api } from "../lib/api";
 import { useUI } from "../lib/context";
+import { TodayScheduleStrip } from "./Schedule";
 import { List, TaskCard } from "./Tasks";
 import { QuickMove } from "./Workflow";
 export function Ring() {
@@ -149,9 +150,10 @@ export function TodayPage({
       {activeTask && (
         <section className="current-study" aria-label="目前進行的任務">
           <h2>目前學習</h2>
-          <TaskCard t={activeTask} />
+          <TaskCard t={activeTask} scheduleToday />
         </section>
       )}
+      <TodayScheduleStrip go={go} />
       <div className="today-columns">
         <section>
           <div className="section-heading">
@@ -204,6 +206,7 @@ export function TodayPage({
             </article>
           )}
           <List
+            scheduleToday
             tasks={[...eng.planned, ...flex.planned].filter(
               (t) =>
                 t.id !== activeTask?.id &&
@@ -222,7 +225,7 @@ export function TodayPage({
               </p>
               <div className="task-list">
                 {overdue.map((t) => (
-                  <TaskCard key={t.id} t={t} />
+                  <TaskCard key={t.id} t={t} scheduleToday />
                 ))}
               </div>
             </section>

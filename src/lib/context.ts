@@ -19,6 +19,8 @@ export type UI = {
   setCapture: (v: boolean) => void;
   setNotice: (v: string) => void;
   openExam: (id: string) => void;
+  openSchedule: (date?: string) => void;
+  scheduleDate: string | null;
   focus: boolean;
   setFocus: (v: boolean) => void;
 };

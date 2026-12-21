@@ -1,5 +1,6 @@
 import {
   BookOpen,
+  CalendarClock,
   CalendarDays,
   Check,
   GraduationCap,
@@ -32,6 +33,7 @@ import { ShortcutHelp } from "./components/ShortcutHelp";
 import { ReviewsPage } from "./components/Reviews";
 import { Login } from "./components/Login";
 import { PlanningPage } from "./components/Planning";
+import { SchedulePage } from "./components/Schedule";
 import { RoutineSettings } from "./components/Settings";
 import { Subjects } from "./components/Subjects";
 import { Detail } from "./components/TaskDetail";
@@ -51,6 +53,7 @@ import {
 import "./style.css";
 const navKeys = [
   ["today", Sun],
+  ["schedule", CalendarClock],
   ["tasks", Layers],
   ["exams", GraduationCap],
   ["reviews", RotateCcw],
@@ -77,7 +80,8 @@ function App() {
     [examId, setExamId] = useState<string | null>(null),
     [focus, setFocus] = useState(false),
     [quick, setQuick] = useState(false),
-    [help, setHelp] = useState(false);
+    [help, setHelp] = useState(false),
+    [scheduleDate, setScheduleDate] = useState<string | null>(null);
   const offset = useRef(0),
     fetchVersion = useRef(0);
   const [notice, setNotice] = useState("");
@@ -474,6 +478,11 @@ function App() {
           go("exams");
           setExamId(id);
         },
+        openSchedule: (date) => {
+          if (date) setScheduleDate(date);
+          go("schedule");
+        },
+        scheduleDate,
         focus,
         setFocus,
       }}
@@ -625,6 +634,7 @@ function App() {
           {chosen && <Detail key={chosen.id} t={chosen} />}
           <div className={chosen ? "behind-detail" : ""}>
             {page === "today" && <TodayPage go={go} setFilter={setFilter} />}
+            {page === "schedule" && <SchedulePage />}
             {page === "tasks" && (
               <TasksPage
                 filter={filter}

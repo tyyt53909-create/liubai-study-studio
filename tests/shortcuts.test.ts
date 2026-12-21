@@ -33,9 +33,10 @@ const key = (
 
 const idle = { typing: false, timerRunning: false, layer: "none" as const };
 
-test("workspace tabs match the eight main pages", () => {
+test("workspace tabs match the nine main pages", () => {
   assert.deepEqual([...WORKSPACE_TABS], [
     "today",
+    "schedule",
     "tasks",
     "exams",
     "reviews",
@@ -80,14 +81,14 @@ test("shortcuts stay quiet while typing, composing, or repeating", () => {
   assert.equal(shortcutFromEvent(key({ key: "1", ctrlKey: true }), idle), null);
 });
 
-test("number keys switch the eight workspace tabs", () => {
+test("number keys switch the nine workspace tabs", () => {
   WORKSPACE_TABS.forEach((page, index) => {
     assert.deepEqual(
       shortcutFromEvent(key({ key: String(index + 1) }), idle),
       { type: "tab", page },
     );
   });
-  assert.equal(shortcutFromEvent(key({ key: "9" }), idle), null);
+  assert.equal(shortcutFromEvent(key({ key: "0" }), idle), null);
   assert.equal(
     shortcutFromEvent(key({ key: "1", shiftKey: true }), idle),
     null,

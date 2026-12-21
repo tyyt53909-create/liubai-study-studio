@@ -26,14 +26,18 @@ import { QuickMove, NextTask } from "./Workflow";
 import { api } from "../lib/api";
 import { useUI } from "../lib/context";
 import { checkpointOf } from "../lib/session";
+import { formatRange, taskDurationMinutes } from "../../shared/schedule";
+import { taskTodayBlocks } from "./Schedule";
 export function TaskCard({
   t,
   showAdd = false,
   extra,
+  scheduleToday = false,
 }: {
   t: Task;
   showAdd?: boolean;
   extra?: ReactNode;
+  scheduleToday?: boolean;
 }) {
   const {
     s,
@@ -64,6 +68,11 @@ export function TaskCard({
   const plan = s!.plans.find((p) => p.task_id === t.id)!;
   const isActive = t.id === activeTask?.id;
   const ended = ["COMPLETED", "CANCELLED"].includes(t.status);
+  const todayBlocks = scheduleToday
+    ? taskTodayBlocks(s!.schedule_blocks, t.id, day)
+    : [];
+  const [placing, setPlacing] = useState(false);
+  const [placeStart, setPlaceStart] = useState("20:00");
   return (
     <article
       className={"task-card " + (isActive ? "active-card" : "")}
@@ -129,6 +138,76 @@ export function TaskCard({
           </div>
         </div>
       </div>
+      {todayBlocks.length > 0 && (
+        <div className="schedule-pills" aria-label="今日已排時段">
+          {todayBlocks.map((block) => (
+            <span key={block.id} className="schedule-pill">
+              {formatRange(block.start_minute, block.end_minute)}
+            </span>
+          ))}
+        </div>
+      )}
+      {scheduleToday && !ended && (
+        <div className="schedule-place">
+          {placing ? (
+            <form
+              className="schedule-place-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const start = placeStart.split(":").map(Number);
+                const startMinute = start[0] * 60 + start[1];
+                const duration = taskDurationMinutes(t.estimated);
+                void run(
+                  () =>
+                    api("/schedule/blocks", "POST", {
+                      on_date: day,
+                      start_minute: startMinute,
+                      end_minute: Math.min(1440, startMinute + duration),
+                      title: t.title,
+                      kind: "STUDY",
+                      task_id: t.id,
+                      subject_id: t.subject_id,
+                    }),
+                  () => {
+                    setPlacing(false);
+                    setNotice(`已把「${t.title}」排入 ${placeStart}。`);
+                  },
+                );
+              }}
+            >
+              <label>
+                開始
+                <input
+                  type="time"
+                  aria-label={`排入時段開始時間 ${t.title}`}
+                  value={placeStart}
+                  onChange={(e) => setPlaceStart(e.target.value)}
+                  required
+                />
+              </label>
+              <button className="small primary" disabled={busy}>
+                排入
+              </button>
+              <button
+                type="button"
+                className="small"
+                onClick={() => setPlacing(false)}
+              >
+                取消
+              </button>
+            </form>
+          ) : (
+            <button
+              type="button"
+              className="small"
+              disabled={busy}
+              onClick={() => setPlacing(true)}
+            >
+              排入時段
+            </button>
+          )}
+        </div>
+      )}
       {plan.level === "FIXED" && plan.fixed_time && (
         <div className="task-start-time">
           <span>{s!.locale === "en" ? "Starts at" : "開始時間"}</span>
@@ -206,12 +285,14 @@ export const List = ({
   emptyTitle = "這裡還有留白",
   emptyText = "先記下想到的學習內容，準備好後再安排。",
   emptyAction,
+  scheduleToday = false,
 }: {
   tasks: Task[];
   add?: boolean;
   emptyTitle?: string;
   emptyText?: string;
   emptyAction?: ReactNode;
+  scheduleToday?: boolean;
 }) => {
   const {
     s,
@@ -233,7 +314,7 @@ export const List = ({
   return tasks.length ? (
     <div className="task-list">
       {sorted(tasks).map((t) => (
-        <TaskCard key={t.id} t={t} showAdd={add} />
+        <TaskCard key={t.id} t={t} showAdd={add} scheduleToday={scheduleToday} />
       ))}
     </div>
   ) : (

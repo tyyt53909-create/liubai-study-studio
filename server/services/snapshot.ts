@@ -1,6 +1,7 @@
 import type { PoolClient } from "pg";
 import { addDays, isoDay, weekStart } from "../../shared/domain.ts";
 import { examSummaries } from "./exams.ts";
+import { listBlocks, listTemplates } from "./schedule.ts";
 export async function snapshot(c: PoolClient, selected?: string) {
   const day = isoDay(),
     start = `${day}T00:00:00+08:00`,
@@ -70,6 +71,8 @@ export async function snapshot(c: PoolClient, selected?: string) {
     intervals,
     reviews: [],
     exams: await examSummaries(c),
+    schedule_blocks: await listBlocks(c, day, day),
+    schedule_templates: await listTemplates(c),
     totals: Object.fromEntries(
       totals.map((t) => [t.task_id, { total: t.total, today: t.today, day }]),
     ),
