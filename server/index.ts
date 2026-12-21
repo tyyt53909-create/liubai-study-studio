@@ -4,6 +4,7 @@ import { z } from "zod";
 import { configureAuth } from "./auth.ts";
 import { migrate, pool } from "./db.ts";
 import { allowedOrigins } from "./origin.ts";
+import backup from "./routes/backup.ts";
 import exams from "./routes/exams.ts";
 import history from "./routes/history.ts";
 import reminders, { startReminderWorker } from "./routes/reminders.ts";
@@ -21,7 +22,12 @@ app.disable("x-powered-by");
 // This makes req.ip useful for login throttling without trusting proxy headers
 // in local/direct deployments.
 app.set("trust proxy", process.env.NODE_ENV === "production" ? 1 : false);
-app.use(express.json({ limit: "100kb" }));
+const jsonSmall = express.json({ limit: "100kb" });
+const jsonBackup = express.json({ limit: "8mb" });
+app.use((req, res, next) => {
+  if (req.path === "/api/backup/restore") return jsonBackup(req, res, next);
+  return jsonSmall(req, res, next);
+});
 app.use("/api", (req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   const origin = req.headers.origin;
@@ -53,6 +59,7 @@ app.use(
   settings,
   reminders,
   exams,
+  backup,
 );
 app.use("/api", (_req, res) => res.status(404).json({ error: "找不到此功能" }));
 await migrate();
@@ -77,6 +84,13 @@ app.use(
     res: express.Response,
     _next: express.NextFunction,
   ) => {
+    const typed = err as { status?: number; type?: string };
+    if (typed.type === "entity.too.large" || typed.status === 413)
+      return res.status(413).json({ error: "備份檔過大，原有資料保持不變。" });
+    if (err instanceof SyntaxError && typed.status === 400)
+      return res
+        .status(400)
+        .json({ error: "備份檔不是有效的 JSON，原有資料保持不變。" });
     if (err instanceof z.ZodError)
       return res.status(400).json({
         error: "請檢查輸入欄位",

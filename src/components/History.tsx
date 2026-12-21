@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Plan, Task } from "../../shared/domain";
+import { fmtMin, isoDay, type Plan, type Task } from "../../shared/domain";
+import type { WeekSummary } from "../../shared/ownership";
 import { api } from "../lib/api";
 import { useUI } from "../lib/context";
 import { t as i18n } from "../lib/i18n";
@@ -193,6 +194,87 @@ export function ArchiveTasks({
     </>
   );
 }
+function WeeklyReview() {
+  const { setNotice } = useUI();
+  const [weeks, setWeeks] = useState<WeekSummary[] | null>(null);
+  const [error, setError] = useState("");
+  const [exporting, setExporting] = useState(false);
+  useEffect(() => {
+    let live = true;
+    api("/history/weeks")
+      .then((result) => {
+        if (live) setWeeks(result.weeks);
+      })
+      .catch((e) => live && setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, []);
+  async function exportCsv() {
+    setExporting(true);
+    setError("");
+    try {
+      const response = await fetch("/api/history/export.csv");
+      if (response.status === 401) {
+        window.dispatchEvent(new Event("study-auth-required"));
+        throw new Error("請先登入私人學習空間");
+      }
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || "暫時無法匯出");
+      }
+      // Keep the raw bytes. response.text() drops the UTF-8 BOM Excel needs.
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `liubai-history-${isoDay()}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
+  return (
+    <section className="week-review" aria-labelledby="week-review-title">
+      <div className="week-review-head">
+        <h2 id="week-review-title">每週學習回顧</h2>
+        <button type="button" disabled={exporting} onClick={() => void exportCsv()}>
+          匯出學習紀錄（CSV）
+        </button>
+      </div>
+      <p className="hint">香港時區 · 星期一至星期日 · 實際學習分鐘</p>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {weeks && (
+        <div className="week-list">
+          {weeks.map((week) => (
+            <article className="week-card" key={week.start}>
+              <h3>
+                {week.current ? "本週" : "較早"} · {week.start} 至 {week.end}
+              </h3>
+              <p>
+                實際 <strong>{fmtMin(week.minutes)}</strong> 分鐘 · 完成{" "}
+                <strong>{week.completed}</strong> 個任務
+              </p>
+              {week.subjects.length > 0 && (
+                <p className="week-subjects">
+                  {week.subjects
+                    .map((subject) => `${subject.name} ${fmtMin(subject.minutes)}`)
+                    .join(" · ")}
+                </p>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 export function HistoryPage() {
   const { s, setSelected } = useUI();
   const [kind, setKind] = useState("tasks"),
@@ -235,6 +317,7 @@ export function HistoryPage() {
   };
   return (
     <>
+      <WeeklyReview />
       <div className="tabs">
         {[
           ["tasks", "任務紀錄"],

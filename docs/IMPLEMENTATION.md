@@ -32,6 +32,14 @@
 - `GET /api/reviews/workspace` 按需列出到期／今天、即將到來、未安排的複習任務，以及「耐未溫過嘅課題」。上次時間取 Review 與該科目／Topic 實際學習區間的最晚者，從未留下紀錄的課題排在最前。
 - `POST /api/reviews/schedule` 由使用者選擇日期後建立 `is_review: true` 的後續任務，保留原科目與 Topic；時間桶依 `subjects.system_key` 判斷英文，不看顯示名稱。可選提醒，預設不提醒。
 
+## 學習資料備份與每週回顧
+
+- `GET /api/backup/export` 匯出有版本的學習快照：科目、課題、考試與關聯、任務、安排、子項、學習時段、計時區間、複習、提醒、任務事件，以及日常設定與介面語言。不包含密碼、登入 session、推送訂閱或提醒 claim token。
+- `POST /api/backup/restore` 以 Zod 檢查版本與欄位，並限制備份大小。還原在同一交易內取代學習資料，保留目前登入與密碼；格式錯誤、不支援版本或寫入失敗時整筆回滾，原有資料保持不變。
+- 日常設定可下載 `liubai-backup-YYYY-MM-DD.json`，選擇檔案後先看匯出時間與科目、考試、任務、時段、複習數量，再確認還原。
+- `GET /api/history/weeks` 以香港時區、星期一至星期日彙總本週及之前三週的實際分鐘、完成任務數，以及各科目目前名稱的實際分鐘。
+- `GET /api/history/export.csv` 匯出學習時段：日期、科目、課題、任務、實際分鐘、續讀備註。檔案為 UTF-8 BOM，並處理試算表公式字元。
+
 ## 架構與資料
 
 維持React/Vite、Express、PostgreSQL模組化單體。前端按Today、Tasks、TaskDetail、Planning、Subjects、History/Reviews、Settings/Login拆分；共用API、時間、通知與UI context在 `src/lib`。後端按功能拆分路由及服務，bootstrap不再承擔全部功能。

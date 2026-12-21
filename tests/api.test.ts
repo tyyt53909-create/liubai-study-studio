@@ -10,6 +10,7 @@ import {
   isoDay,
   overdueTasks,
   taskActual,
+  weekStart,
 } from "../shared/domain.ts";
 pg.types.setTypeParser(1082, (v) => v);
 const base = process.env.TEST_URL || "http://localhost:4318";
@@ -2386,6 +2387,332 @@ test("focus session notes, manual logs, adjustments and auth stay consistent", a
 
   await call("/tasks/" + t.id + "/action", "POST", { action: "complete" });
   await call("/exams/" + exam.id, "DELETE");
+});
+
+test("JSON backup export and restore round-trip keeps login and study data", async () => {
+  await login();
+  const prefix = "backup-" + Date.now();
+  const subject = await call(
+    "/subjects",
+    "POST",
+    { name: prefix + " 科目", color: "teal" },
+    201,
+  );
+  const topic = await call(
+    "/topics",
+    "POST",
+    { subject_id: subject.id, name: prefix + " 課題" },
+    201,
+  );
+  const task = await call(
+    "/tasks",
+    "POST",
+    {
+      title: prefix + " 任務",
+      subject_id: subject.id,
+      topic_id: topic.id,
+      estimated: 40,
+      note: "備份備註",
+      subtasks: ["甲"],
+    },
+    201,
+  );
+  const exam = await call(
+    "/exams",
+    "POST",
+    { title: prefix + " 考試", subject_id: subject.id },
+    201,
+  );
+  await call(`/exams/${exam.id}/tasks`, "POST", { task_id: task.id }, 201);
+  const session = await call(
+    `/tasks/${task.id}/sessions`,
+    "POST",
+    { duration: 18, note: "做到 P.12" },
+    201,
+  );
+  await call("/reviews", "POST", {
+    subject_id: subject.id,
+    topic_id: topic.id,
+    reviewed_at: new Date().toISOString(),
+    duration: 12,
+    note: "手動複習",
+  }, 201);
+  const hashBefore = (
+    await db.query("SELECT password_hash, locale, routine FROM settings WHERE id=1")
+  ).rows[0];
+  const sessionsBefore = Number(
+    (await db.query("SELECT COUNT(*) FROM auth_sessions")).rows[0].count,
+  );
+  const exported = await fetch(base + "/api/backup/export", {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(exported.status, 200);
+  assert.match(
+    exported.headers.get("content-disposition") || "",
+    /liubai-backup-\d{4}-\d{2}-\d{2}\.json/,
+  );
+  const snapshot = await exported.json();
+  const raw = JSON.stringify(snapshot);
+  assert.equal(snapshot.version, 1);
+  assert.ok(snapshot.exported_at);
+  assert.ok(snapshot.subjects.some((row: any) => row.id === subject.id));
+  assert.ok(snapshot.topics.some((row: any) => row.id === topic.id));
+  assert.ok(snapshot.exams.some((row: any) => row.id === exam.id));
+  assert.ok(snapshot.exam_tasks.some((row: any) => row.task_id === task.id));
+  assert.ok(snapshot.exam_topics.some((row: any) => row.task_id === task.id));
+  assert.ok(snapshot.tasks.some((row: any) => row.id === task.id));
+  assert.ok(snapshot.subtasks.some((row: any) => row.task_id === task.id));
+  assert.ok(snapshot.sessions.some((row: any) => row.id === session.id));
+  assert.ok(snapshot.reviews.some((row: any) => row.note === "手動複習"));
+  assert.ok(snapshot.settings.routine);
+  assert.ok(!raw.includes("password_hash"));
+  assert.ok(!raw.includes("auth_sessions"));
+  assert.ok(!raw.includes("claim_token"));
+  assert.ok(!raw.includes("token_hash"));
+  if (hashBefore.password_hash)
+    assert.ok(!raw.includes(hashBefore.password_hash));
+
+  await call("/subjects/" + subject.id, "PATCH", { name: prefix + " 已改名" });
+  await call(
+    "/tasks",
+    "POST",
+    { title: prefix + " 應被還原移除", estimated: 10 },
+    201,
+  );
+  await call("/locale", "PUT", { locale: "en" });
+  const restored = await call("/backup/restore", "POST", snapshot);
+  assert.equal(restored.ok, true);
+  const after = await call("/state");
+  assert.equal(after.locale, hashBefore.locale === "en" ? "en" : "zh-Hant");
+  assert.equal(
+    (await db.query("SELECT name FROM subjects WHERE id=$1", [subject.id])).rows[0]
+      .name,
+    prefix + " 科目",
+  );
+  assert.equal(
+    (await db.query("SELECT note FROM sessions WHERE id=$1", [session.id])).rows[0]
+      .note,
+    "做到 P.12",
+  );
+  assert.equal(
+    (
+      await db.query("SELECT COUNT(*) FROM tasks WHERE title=$1", [
+        prefix + " 應被還原移除",
+      ])
+    ).rows[0].count,
+    "0",
+  );
+  assert.equal(
+    (
+      await db.query(
+        "SELECT COUNT(*) FROM exam_tasks WHERE exam_id=$1 AND task_id=$2",
+        [exam.id, task.id],
+      )
+    ).rows[0].count,
+    "1",
+  );
+  assert.equal(
+    (await db.query("SELECT password_hash FROM settings WHERE id=1")).rows[0]
+      .password_hash,
+    hashBefore.password_hash,
+  );
+  assert.equal(
+    Number((await db.query("SELECT COUNT(*) FROM auth_sessions")).rows[0].count),
+    sessionsBefore,
+  );
+  assert.equal((await call("/auth/session")).ok, true);
+  assert.deepEqual(
+    (await db.query("SELECT routine FROM settings WHERE id=1")).rows[0].routine,
+    hashBefore.routine,
+  );
+});
+
+test("malformed backup restore is rejected without partial writes", async () => {
+  await login();
+  const prefix = "restore-guard-" + Date.now();
+  const marker = await call(
+    "/tasks",
+    "POST",
+    { title: prefix, estimated: 15 },
+    201,
+  );
+  const exported = await (
+    await fetch(base + "/api/backup/export", { headers: { Cookie: cookie } })
+  ).json();
+  const markerCount = async () =>
+    Number(
+      (
+        await db.query("SELECT COUNT(*) FROM tasks WHERE id=$1", [marker.id])
+      ).rows[0].count,
+    );
+  assert.equal(await markerCount(), 1);
+
+  const unsupported = await call(
+    "/backup/restore",
+    "POST",
+    { ...exported, version: 2 },
+    400,
+  );
+  assert.match(unsupported.error, /版本不受支援/);
+  assert.equal(await markerCount(), 1);
+
+  const missing = await call(
+    "/backup/restore",
+    "POST",
+    { version: 1, exported_at: exported.exported_at },
+    400,
+  );
+  assert.match(missing.error, /不完整或格式不正確/);
+  assert.equal(await markerCount(), 1);
+
+  const brokenFk = structuredClone(exported);
+  brokenFk.topics = [
+    ...(brokenFk.topics || []),
+    {
+      id: "11111111-1111-4111-8111-111111111111",
+      subject_id: "22222222-2222-4222-8222-222222222222",
+      name: "斷開的課題",
+    },
+  ];
+  const fk = await call("/backup/restore", "POST", brokenFk, 400);
+  assert.match(fk.error, /找不到對應科目/);
+  assert.equal(await markerCount(), 1);
+
+  const brokenInterval = structuredClone(exported);
+  assert.ok(brokenInterval.intervals.length);
+  brokenInterval.intervals[0].end_at = "2000-01-01T00:00:00.000Z";
+  brokenInterval.intervals[0].start_at = "2000-01-01T01:00:00.000Z";
+  const rolled = await call("/backup/restore", "POST", brokenInterval, 400);
+  assert.match(rolled.error, /原有資料保持不變/);
+  assert.equal(await markerCount(), 1);
+  assert.equal(
+    (await db.query("SELECT title FROM tasks WHERE id=$1", [marker.id])).rows[0]
+      .title,
+    prefix,
+  );
+
+  const invalidJson = await fetch(base + "/api/backup/restore", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: "{",
+  });
+  assert.equal(invalidJson.status, 400);
+  assert.match((await invalidJson.json()).error, /不是有效的 JSON/);
+  assert.equal(await markerCount(), 1);
+
+  assert.equal(
+    (await fetch(base + "/api/backup/export")).status,
+    401,
+  );
+  const cross = await fetch(base + "/api/backup/restore", {
+    method: "POST",
+    headers: {
+      Origin: "https://attacker.invalid",
+      "Content-Type": "application/json",
+      Cookie: cookie,
+    },
+    body: JSON.stringify(exported),
+  });
+  assert.equal(cross.status, 403);
+  assert.equal(await markerCount(), 1);
+});
+
+test("weekly summary and CSV history export stay factual and escaped", async () => {
+  await login();
+  const prefix = "week-" + Date.now();
+  const subject = await call(
+    "/subjects",
+    "POST",
+    { name: prefix, color: "blue" },
+    201,
+  );
+  const topic = await call(
+    "/topics",
+    "POST",
+    { subject_id: subject.id, name: prefix + " 課題" },
+    201,
+  );
+  const task = await call(
+    "/tasks",
+    "POST",
+    {
+      title: "=1+1, " + prefix,
+      subject_id: subject.id,
+      topic_id: topic.id,
+      estimated: 30,
+    },
+    201,
+  );
+  await call(
+    `/tasks/${task.id}/sessions`,
+    "POST",
+    { duration: 25, note: "+續讀備註" },
+    201,
+  );
+  await call(`/tasks/${task.id}/action`, "POST", { action: "complete" });
+  const weeks = await call("/history/weeks");
+  assert.equal(weeks.weeks.length, 4);
+  assert.equal(weeks.weeks[0].current, true);
+  assert.ok(weeks.weeks[0].minutes >= 25);
+  assert.ok(weeks.weeks[0].completed >= 1);
+  const currentSubject = weeks.weeks[0].subjects.find(
+    (row: any) => row.id === subject.id,
+  );
+  assert.ok(currentSubject);
+  assert.equal(currentSubject.name, prefix);
+  assert.ok(currentSubject.minutes >= 25);
+
+  await call("/subjects/" + subject.id, "PATCH", { name: prefix + " 新名" });
+  const renamed = await call("/history/weeks");
+  assert.equal(
+    renamed.weeks[0].subjects.find((row: any) => row.id === subject.id).name,
+    prefix + " 新名",
+  );
+
+  const previous = addDays(weekStart(isoDay()), -7);
+  const earlier = await call(
+    "/tasks",
+    "POST",
+    {
+      title: prefix + " 上週",
+      subject_id: subject.id,
+      estimated: 40,
+    },
+    201,
+  );
+  await call(
+    `/tasks/${earlier.id}/sessions`,
+    "POST",
+    { date: previous, start_time: "18:00", duration: 40 },
+    201,
+  );
+  const withPrevious = await call("/history/weeks");
+  const previousWeek = withPrevious.weeks[1].subjects.find(
+    (row: any) => row.id === subject.id,
+  );
+  assert.ok(previousWeek);
+  assert.ok(previousWeek.minutes >= 40);
+
+  const csvResponse = await fetch(base + "/api/history/export.csv", {
+    headers: { Cookie: cookie },
+  });
+  assert.equal(csvResponse.status, 200);
+  assert.match(csvResponse.headers.get("content-type") || "", /text\/csv/);
+  const csvBytes = new Uint8Array(await csvResponse.arrayBuffer());
+  assert.deepEqual([...csvBytes.slice(0, 3)], [0xef, 0xbb, 0xbf]);
+  const csv = new TextDecoder().decode(csvBytes);
+  assert.match(csv, /日期,科目,課題,任務,實際分鐘,續讀備註/);
+  assert.match(csv, /'=1\+1/);
+  assert.match(csv, /'\+續讀備註/);
+  assert.match(csv, new RegExp(prefix + " 新名"));
+  assert.equal(
+    (await fetch(base + "/api/history/weeks")).status,
+    401,
+  );
+  const cross = await fetch(base + "/api/history/export.csv", {
+    headers: { Origin: "https://attacker.invalid", Cookie: cookie },
+  });
+  assert.equal(cross.status, 403);
 });
 
 test("007-focus-sessions migration is idempotent and preserves notes", async () => {

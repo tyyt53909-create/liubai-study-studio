@@ -14,6 +14,14 @@ import {
   taskRemaining,
   weekStart,
 } from "../shared/domain.ts";
+import {
+  csvCell,
+  historyCsv,
+  previewBackup,
+  recentWeeks,
+  summarizeWeeks,
+  toCsv,
+} from "../shared/ownership.ts";
 const day = "2026-09-07",
   now = Date.parse(day + "T18:00:00+08:00");
 const task = (id: string, estimated: number): Task => ({
@@ -253,4 +261,121 @@ test("overdue DAY/FIXED tasks stay visible without entering today's capacity", (
   assert.equal(cap.used, 30);
   assert.equal(cap.remaining, 90);
   assert.deepEqual(finishEstimate(s, day, now).collisions, []);
+});
+
+test("weekly summary uses Monday–Sunday Hong Kong weeks and current subject names", () => {
+  assert.deepEqual(recentWeeks("2026-12-21", 2), [
+    { start: "2026-12-21", end: "2026-12-27" },
+    { start: "2026-12-14", end: "2026-12-20" },
+  ]);
+  const weeks = summarizeWeeks({
+    day: "2026-12-21",
+    now: Date.parse("2026-12-21T12:20:00+08:00"),
+    weeks: 4,
+    subjects: [
+      { id: "eng", name: "英文" },
+      { id: "chi", name: "中文" },
+    ],
+    tasks: [
+      { id: "t1", subject_id: "eng", completed_at: "2026-12-21T10:00:00+08:00" },
+      { id: "t2", subject_id: "chi", completed_at: "2026-12-20T10:00:00+08:00" },
+      { id: "t3", subject_id: null, completed_at: null },
+      { id: "t4", subject_id: "gone", completed_at: null },
+    ],
+    sessions: [
+      { id: "s1", task_id: "t1" },
+      { id: "s2", task_id: "t2" },
+      { id: "s3", task_id: "t3" },
+      { id: "s4", task_id: "t4" },
+    ],
+    intervals: [
+      {
+        session_id: "s1",
+        start_at: "2026-12-20T23:30:00+08:00",
+        end_at: "2026-12-21T00:30:00+08:00",
+      },
+      {
+        session_id: "s2",
+        start_at: "2026-12-20T18:00:00+08:00",
+        end_at: "2026-12-20T18:40:00+08:00",
+      },
+      {
+        session_id: "s3",
+        start_at: "2026-12-21T12:00:00+08:00",
+        end_at: null,
+      },
+      {
+        session_id: "s4",
+        start_at: "2026-11-20T18:00:00+08:00",
+        end_at: "2026-11-20T19:00:00+08:00",
+      },
+    ],
+  });
+  assert.equal(weeks.length, 4);
+  assert.equal(weeks[0].current, true);
+  assert.equal(weeks[0].minutes, 50);
+  assert.equal(weeks[0].completed, 1);
+  assert.deepEqual(weeks[0].subjects, [
+    { id: "eng", name: "英文", minutes: 30 },
+    { id: null, name: "未分類", minutes: 20 },
+  ]);
+  assert.equal(weeks[1].minutes, 70);
+  assert.equal(weeks[1].completed, 1);
+  assert.deepEqual(
+    weeks[1].subjects.map((row) => [row.name, row.minutes]),
+    [
+      ["中文", 40],
+      ["英文", 30],
+    ],
+  );
+  assert.equal(weeks[2].minutes, 0);
+  assert.equal(weeks[3].minutes, 0);
+});
+
+test("CSV export keeps Traditional Chinese and escapes formula cells", () => {
+  assert.equal(csvCell("中文"), "中文");
+  assert.equal(csvCell("=1+1"), "'=1+1");
+  assert.equal(csvCell("+cmd"), "'+cmd");
+  assert.equal(csvCell("-2+3"), "'-2+3");
+  assert.equal(csvCell("@SUM(A1)"), "'@SUM(A1)");
+  assert.equal(csvCell("  =HYPERLINK(\"x\")"), "\"'  =HYPERLINK(\"\"x\"\")\"");
+  assert.equal(csvCell('做到 P.42, "Q3"'), '"做到 P.42, ""Q3"""');
+  const csv = historyCsv([
+    {
+      date: "2026-12-21",
+      subject: "中文",
+      topic: "寫作",
+      title: "=1+1",
+      minutes: 25,
+      note: "+續讀",
+    },
+  ]);
+  assert.equal(csv.charCodeAt(0), 0xfeff);
+  assert.match(csv, /日期,科目,課題,任務,實際分鐘,續讀備註/);
+  assert.match(csv, /'=1\+1/);
+  assert.match(csv, /'\+續讀/);
+  assert.match(csv, /中文/);
+  assert.equal(toCsv([["a,b"]]), '\uFEFF"a,b"\r\n');
+});
+
+test("backup preview reads export date and study counts", () => {
+  const preview = previewBackup({
+    version: 1,
+    exported_at: "2026-12-21T06:30:00.000Z",
+    subjects: [{}, {}],
+    exams: [{}],
+    tasks: [{}, {}, {}],
+    sessions: [{}],
+    reviews: [{}, {}],
+  });
+  assert.deepEqual(preview, {
+    version: 1,
+    exported_at: "2026-12-21T06:30:00.000Z",
+    subjects: 2,
+    exams: 1,
+    tasks: 3,
+    sessions: 1,
+    reviews: 2,
+  });
+  assert.throws(() => previewBackup({ version: 2, exported_at: "2026-12-21T06:30:00.000Z" }));
 });

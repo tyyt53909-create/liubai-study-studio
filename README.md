@@ -161,6 +161,14 @@ docker compose -p dse-study-studio-v02-verify -f compose.yaml -f compose.verify.
 
 這是本機驗收，前提為已建好 `dse-study-studio-web:latest`。不代表HTTPS或實體手機驗收。
 
+## 學習資料備份與紀錄匯出
+
+日常設定可匯出完整 JSON 備份（`liubai-backup-YYYY-MM-DD.json`），內容是學習資料，不含登入密碼或 session。選擇備份檔後會先顯示匯出時間與科目、考試、任務、時段、複習數量，確認後才還原；還原取代學習資料，登入狀態保持不變。格式不正確的檔案會被拒絕，原有資料不變。
+
+「紀錄」頁有每週學習回顧：香港時區、星期一至星期日，列出本週及之前三週的實際分鐘、完成任務數，以及各科目目前名稱的實際分鐘。亦可匯出學習紀錄 CSV（UTF-8 BOM），欄位為日期、科目、課題、任務、實際分鐘與續讀備註。
+
+主機層的 PostgreSQL dump 仍用下方腳本，與應用內 JSON 備份分開。
+
 ## 備份、升級與還原
 
 更新前先備份；v0.3 小型 schema 變更放寬 Task 科目／估時為可空，新增提醒連結欄位及 trigger；保留舊Task、Session、Interval、Review與Reminder，不反推未知完成時間。
