@@ -70,7 +70,7 @@ export function Detail({ t }: { t: Task }) {
   const ended = ["COMPLETED", "CANCELLED"].includes(t.status);
   const subs = s!.subtasks.filter((x) => x.task_id === t.id);
   return (
-    <section className="editor" aria-label="任務詳情">
+    <section className="editor task-detail" aria-label="任務詳情" tabIndex={-1}>
       <div className="section-heading">
         <div>
           <p className="muted">
