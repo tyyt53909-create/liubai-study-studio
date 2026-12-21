@@ -11,7 +11,13 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Task } from "../../shared/domain";
-import { addDays, fmtMin, taskActual, taskRemaining } from "../../shared/domain";
+import {
+  addDays,
+  fmtMin,
+  isOverdue,
+  taskActual,
+  taskRemaining,
+} from "../../shared/domain";
 import { t as i18n } from "../lib/i18n";
 import { ArchiveTasks } from "./History";
 import { QuickMove, NextTask } from "./Workflow";
@@ -105,6 +111,11 @@ export function TaskCard({
                           ? `${plan.on_date} week`
                           : plan.on_date + " 這一週")
                       : plan.on_date}
+              {isOverdue(plan, t, day) && (
+                <span className="overdue-tag">
+                  {s!.locale === "en" ? "Overdue" : "逾期"}
+                </span>
+              )}
             </span>
           </div>
         </div>

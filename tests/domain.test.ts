@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Snapshot, Task } from "../shared/domain.ts";
 import {
+  addDays,
   capacity,
   finishEstimate,
+  isOverdue,
   isoDay,
   latestReviews,
+  overdueTasks,
   taskActual,
   taskRemaining,
   weekStart,
@@ -198,4 +201,36 @@ test("fixed English reserves only the unallocated remainder for custom tasks", (
   add(s, { ...task("routine", 80), bucket: "ENGLISH", routine_date: day });
   assert.equal(capacity(s, day, "ENGLISH", now).used, 120);
   assert.equal(capacity(s, day, "ENGLISH", now).implicit, 0);
+});
+test("overdue DAY/FIXED tasks stay visible without entering today's capacity", () => {
+  const s = base();
+  add(s, task("today", 30));
+  const plan = (id: string, level: "DAY" | "FIXED" | "WEEK", on_date: string, fixed_time: string | null = null) => {
+    s.tasks.push(task(id, 40));
+    s.plans.push({ task_id: id, level, on_date, fixed_time });
+  };
+  plan("fixed-yesterday", "FIXED", addDays(day, -1), "08:00");
+  plan("day-yesterday", "DAY", addDays(day, -1));
+  plan("day-older", "DAY", addDays(day, -5));
+  plan("last-week", "WEEK", weekStart(addDays(day, -7)));
+  plan("tomorrow", "DAY", addDays(day, 1));
+  plan("done", "DAY", addDays(day, -2));
+  s.tasks.find((t) => t.id === "done")!.status = "COMPLETED";
+  plan("cancelled", "FIXED", addDays(day, -2), "09:00");
+  s.tasks.find((t) => t.id === "cancelled")!.status = "CANCELLED";
+  plan("started", "DAY", addDays(day, -3));
+  s.tasks.find((t) => t.id === "started")!.status = "IN_PROGRESS";
+  assert.deepEqual(
+    overdueTasks(s, day).map((t) => t.id),
+    ["day-older", "started", "day-yesterday", "fixed-yesterday"],
+  );
+  const p = (id: string) => s.plans.find((x) => x.task_id === id)!;
+  const t = (id: string) => s.tasks.find((x) => x.id === id)!;
+  assert.equal(isOverdue(p("today"), t("today"), day), false);
+  assert.equal(isOverdue(p("fixed-yesterday"), t("fixed-yesterday"), day), true);
+  const cap = capacity(s, day, "FLEXIBLE", now);
+  assert.deepEqual(cap.planned.map((x) => x.id), ["today"]);
+  assert.equal(cap.used, 30);
+  assert.equal(cap.remaining, 90);
+  assert.deepEqual(finishEstimate(s, day, now).collisions, []);
 });

@@ -367,7 +367,7 @@ export function Detail({ t }: { t: Task }) {
                     run(
                       () => planTask(t, "DAY"),
                       () => {
-                        setLevel("DAY");
+                        setLevel(plan.level === "FIXED" ? "FIXED" : "DAY");
                         setDate(day);
                       },
                     )

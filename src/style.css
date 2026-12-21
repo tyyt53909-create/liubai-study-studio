@@ -535,6 +535,23 @@ nav button.current small {
   align-items: center;
   gap: 4px;
 }
+.overdue-tag {
+  font-size: 0.67rem;
+  color: oklch(0.45 0.1 75);
+  border: 1px solid var(--ochre);
+  padding: 0 5px;
+  border-radius: 4px;
+  margin-left: 2px;
+}
+.overdue-section {
+  margin-top: 28px;
+}
+.overdue-section > .section-heading {
+  margin-bottom: 6px;
+}
+.overdue-section > .hint {
+  margin-bottom: 12px;
+}
 .task-actions {
   display: flex;
   flex-wrap: wrap;
