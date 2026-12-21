@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import pg from "pg";
 import {
@@ -1292,6 +1293,296 @@ test("locale can switch between Traditional Chinese and English", async () => {
   state = await call("/state");
   assert.equal(state.locale, "zh-Hant");
   await call("/locale", "PUT", { locale: "fr" }, 400);
+});
+
+test("exams group existing tasks with CRUD, linking, cascade and snapshot summaries", async () => {
+  await login();
+  const migration = await readFile(
+    new URL("../server/migrations/006-exams.sql", import.meta.url),
+    "utf8",
+  );
+  await db.query(migration);
+  await db.query(migration);
+
+  assert.equal((await fetch(base + "/api/exams")).status, 401);
+  const cross = await fetch(base + "/api/exams", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Origin: "https://attacker.invalid",
+    },
+    body: JSON.stringify({ title: "cross-site" }),
+  });
+  assert.equal(cross.status, 403);
+
+  const state = await call("/state");
+  const chinese = state.subjects.find((x: any) => x.name === "Chinese");
+  const biology = state.subjects.find((x: any) => x.name === "Biology");
+  const classical = state.topics.find(
+    (x: any) => x.subject_id === chinese.id && x.name === "Classical Chinese",
+  );
+  const writing = state.topics.find(
+    (x: any) => x.subject_id === chinese.id && x.name === "Writing",
+  );
+  await call("/exams", "POST", {}, 400);
+  await call("/exams", "POST", { title: "   " }, 400);
+  await call("/exams", "POST", { title: "x", exam_date: "2027-02-30" }, 400);
+  await call(
+    "/exams",
+    "POST",
+    { title: "x", subject_id: "00000000-0000-4000-8000-000000000000" },
+    400,
+  );
+
+  const prefix = "Exam-" + Date.now();
+  const fresh = await call(
+    "/topics",
+    "POST",
+    { subject_id: chinese.id, name: prefix + " 新課題" },
+    201,
+  );
+  const exam = await call(
+    "/exams",
+    "POST",
+    {
+      title: prefix + " 中文卷一",
+      exam_date: "2027-01-04",
+      subject_id: chinese.id,
+      note: "  ",
+    },
+    201,
+  );
+  assert.equal(exam.status, "active");
+  assert.equal(exam.note, null);
+  assert.deepEqual(exam.task_ids, []);
+  assert.equal(exam.task_count, 0);
+  assert.equal(exam.logged, 0);
+
+  const make = (title: string, extras = {}) =>
+    call("/tasks", "POST", { title: prefix + " " + title, ...extras }, 201);
+  const t1 = await make("文言文", {
+    subject_id: chinese.id,
+    topic_id: classical.id,
+    estimated: 60,
+  });
+  const t2 = await make("Genetics", { subject_id: biology.id, estimated: 30 });
+  const t3 = await make("未分類");
+  const missing = "00000000-0000-4000-8000-000000000000";
+
+  assert.equal(
+    (await call(`/exams/${exam.id}/tasks`, "POST", { task_id: t1.id }, 201))
+      .linked,
+    true,
+  );
+  await call(`/exams/${exam.id}/tasks`, "POST", { task_id: t2.id }, 201);
+  await call(`/exams/${exam.id}/tasks`, "POST", { task_id: t3.id }, 201);
+  const again = await call(
+    `/exams/${exam.id}/tasks`,
+    "POST",
+    { task_id: t1.id },
+    200,
+  );
+  assert.equal(again.linked, false);
+  await call(`/exams/${exam.id}/tasks`, "POST", { task_id: missing }, 404);
+  await call(`/exams/${missing}/tasks`, "POST", { task_id: t1.id }, 404);
+  await call(`/exams/${exam.id}/tasks`, "POST", { task_id: "nope" }, 400);
+  await call(`/exams/${exam.id}/tasks`, "POST", {}, 400);
+
+  const captured = await call(
+    `/exams/${exam.id}/tasks`,
+    "POST",
+    { title: prefix + " 範文", subject_id: chinese.id, estimated: 45 },
+    201,
+  );
+  assert.equal(captured.created, true);
+  const capturedRow = (
+    await db.query(
+      "SELECT t.*,p.level FROM tasks t JOIN plans p ON p.task_id=t.id WHERE t.id=$1",
+      [captured.task_id],
+    )
+  ).rows[0];
+  assert.equal(capturedRow.level, "UNSCHEDULED");
+  assert.equal(capturedRow.status, "TODO");
+  assert.equal(capturedRow.remaining, 45);
+  assert.equal(
+    (
+      await db.query("SELECT kind FROM task_events WHERE task_id=$1", [
+        captured.task_id,
+      ])
+    ).rows.map((r) => r.kind).join(","),
+    "CREATED",
+  );
+  await call(
+    `/exams/${exam.id}/tasks`,
+    "POST",
+    { title: prefix + " bad", topic_id: classical.id },
+    400,
+  );
+  const english = state.subjects.find((x: any) => x.system_key === "english");
+  await call("/subjects/" + english.id, "PATCH", { name: prefix + " 英文" });
+  try {
+    const renamed = await call(
+      `/exams/${exam.id}/tasks`,
+      "POST",
+      { title: prefix + " Paper 1", subject_id: english.id },
+      201,
+    );
+    const spoofed = await call(
+      `/exams/${exam.id}/tasks`,
+      "POST",
+      { title: prefix + " Bio", subject_id: biology.id, bucket: "ENGLISH" },
+      201,
+    );
+    const buckets = (
+      await db.query(
+        "SELECT id,bucket FROM tasks WHERE id=ANY($1::uuid[])",
+        [[renamed.task_id, spoofed.task_id]],
+      )
+    ).rows;
+    assert.equal(
+      buckets.find((r) => r.id === renamed.task_id).bucket,
+      "ENGLISH",
+    );
+    assert.equal(
+      buckets.find((r) => r.id === spoofed.task_id).bucket,
+      "FLEXIBLE",
+    );
+    await call(`/exams/${exam.id}/tasks/${renamed.task_id}`, "DELETE");
+    await call(`/exams/${exam.id}/tasks/${spoofed.task_id}`, "DELETE");
+  } finally {
+    await call("/subjects/" + english.id, "PATCH", { name: english.name });
+  }
+
+  const wire = await (
+    await fetch(base + "/api/state", { headers: { Cookie: cookie } })
+  ).json();
+  let summary = wire.exams.find((x: any) => x.id === exam.id);
+  assert.deepEqual(summary.task_ids, [t1.id, t2.id, t3.id, captured.task_id]);
+  assert.equal(summary.task_count, 4);
+  assert.equal(summary.done_count, 0);
+  assert.ok(wire.tasks.some((t: any) => t.id === captured.task_id));
+  const listed = (await call("/exams")).items.find((x: any) => x.id === exam.id);
+  assert.deepEqual(listed, summary);
+
+  await call("/tasks/" + t1.id + "/action", "POST", { action: "start" });
+  const sid = (
+    await db.query("SELECT id FROM sessions WHERE task_id=$1", [t1.id])
+  ).rows[0].id;
+  await db.query(
+    "UPDATE intervals SET start_at=$2 WHERE session_id=$1 AND end_at IS NULL",
+    [sid, new Date(Date.now() - 20 * 60000)],
+  );
+  await call("/tasks/" + t1.id + "/action", "POST", { action: "complete" });
+  await call("/tasks/" + t3.id + "/action", "POST", { action: "cancel" });
+
+  const detail = await call("/exams/" + exam.id);
+  assert.equal(detail.exam.task_count, 3);
+  assert.equal(detail.exam.done_count, 1);
+  assert.ok(detail.exam.logged >= 20 && detail.exam.logged < 20.2);
+  assert.ok(detail.totals[t1.id] >= 20 && detail.totals[t1.id] < 20.2);
+  assert.deepEqual(
+    detail.tasks.map((t: any) => [t.id, t.status]),
+    [
+      [t1.id, "COMPLETED"],
+      [t2.id, "TODO"],
+      [t3.id, "CANCELLED"],
+      [captured.task_id, "TODO"],
+    ],
+  );
+  const chineseCoverage = detail.coverage.find(
+    (x: any) => x.subject_id === chinese.id,
+  );
+  assert.ok(chineseCoverage.last_at);
+  assert.equal(chineseCoverage.open_count, 1);
+  const topicIds = chineseCoverage.topics.map((x: any) => x.topic_id);
+  for (const topic of [writing, classical, fresh])
+    assert.ok(topicIds.includes(topic.id));
+  assert.equal(
+    chineseCoverage.topics.find((x: any) => x.topic_id === fresh.id).last_at,
+    null,
+  );
+  const lastAts = chineseCoverage.topics.map((x: any) => x.last_at);
+  const never = lastAts.filter((x: any) => x === null).length;
+  assert.ok(lastAts.slice(0, never).every((x: any) => x === null));
+  const studied = lastAts.slice(never);
+  assert.deepEqual(studied, [...studied].sort());
+  assert.ok(
+    chineseCoverage.topics.find((x: any) => x.topic_id === classical.id)
+      .last_at,
+  );
+  const biologyCoverage = detail.coverage.find(
+    (x: any) => x.subject_id === biology.id,
+  );
+  assert.equal(biologyCoverage.open_count, 1);
+  assert.deepEqual(biologyCoverage.topics, []);
+  await call("/exams/" + missing, "GET", undefined, 404);
+
+  const before = (await db.query("SELECT * FROM exams WHERE id=$1", [exam.id]))
+    .rows[0];
+  const patched = await call("/exams/" + exam.id, "PATCH", {
+    note: "Paper 1 + 2",
+  });
+  assert.equal(patched.note, "Paper 1 + 2");
+  assert.equal(patched.title, exam.title);
+  assert.equal(patched.exam_date, "2027-01-04");
+  assert.equal(patched.subject_id, chinese.id);
+  assert.ok(new Date(patched.updated_at) > before.updated_at);
+  const archived = await call("/exams/" + exam.id, "PATCH", {
+    status: "archived",
+    exam_date: null,
+    subject_id: null,
+    title: prefix + " 中文（已考）",
+  });
+  assert.equal(archived.status, "archived");
+  assert.equal(archived.exam_date, null);
+  assert.equal(archived.subject_id, null);
+  await call("/exams/" + exam.id, "PATCH", { status: "done" }, 400);
+  await call("/exams/" + exam.id, "PATCH", { exam_date: "01/04/2027" }, 400);
+  await call("/exams/" + missing, "PATCH", { note: "x" }, 404);
+
+  await call(`/exams/${exam.id}/tasks/${t2.id}`, "DELETE");
+  await call(`/exams/${exam.id}/tasks/${t2.id}`, "DELETE", undefined, 404);
+  assert.equal(
+    (await db.query("SELECT status FROM tasks WHERE id=$1", [t2.id])).rows[0]
+      .status,
+    "TODO",
+  );
+
+  const other = await call("/exams", "POST", { title: prefix + " Bio" }, 201);
+  await call(`/exams/${other.id}/tasks`, "POST", { task_id: t2.id }, 201);
+  await call(`/exams/${other.id}/tasks`, "POST", { task_id: t1.id }, 201);
+  summary = (await call("/exams")).items.find((x: any) => x.id === exam.id);
+  assert.ok(summary.task_ids.includes(t1.id));
+  await call("/exams/" + other.id, "DELETE");
+  await call("/exams/" + other.id, "DELETE", undefined, 404);
+  assert.equal(
+    (await db.query("SELECT 1 FROM exam_tasks WHERE exam_id=$1", [other.id]))
+      .rowCount,
+    0,
+  );
+  assert.equal(
+    (
+      await db.query("SELECT 1 FROM tasks WHERE id=ANY($1::uuid[])", [
+        [t1.id, t2.id],
+      ])
+    ).rowCount,
+    2,
+  );
+  const cascades = (
+    await db.query(
+      "SELECT confrelid::regclass::text AS target,confdeltype FROM pg_constraint WHERE conrelid='exam_tasks'::regclass AND contype='f' ORDER BY 1",
+    )
+  ).rows;
+  assert.deepEqual(cascades, [
+    { target: "exams", confdeltype: "c" },
+    { target: "tasks", confdeltype: "c" },
+  ]);
+  await call("/exams/" + exam.id, "DELETE");
+  assert.equal(
+    (await call("/state")).exams.some((x: any) => x.id === exam.id),
+    false,
+  );
 });
 
 test("password can be changed and other sessions are revoked", async () => {

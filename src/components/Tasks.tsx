@@ -28,9 +28,11 @@ import { useUI } from "../lib/context";
 export function TaskCard({
   t,
   showAdd = false,
+  extra,
 }: {
   t: Task;
   showAdd?: boolean;
+  extra?: ReactNode;
 }) {
   const {
     s,
@@ -178,6 +180,7 @@ export function TaskCard({
           ))}
         {!ended && <QuickMove t={t} />}
         {t.status === "COMPLETED" && <NextTask t={t} />}
+        {extra}
       </div>
     </article>
   );

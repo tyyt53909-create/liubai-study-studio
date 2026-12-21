@@ -4,6 +4,7 @@ const zh = {
   nav: {
     today: "今天",
     tasks: "任務池",
+    exams: "考試",
     planning: "本週安排",
     subjects: "科目",
     history: "紀錄",
@@ -117,6 +118,7 @@ const en = {
   nav: {
     today: "Today",
     tasks: "Tasks",
+    exams: "Exams",
     planning: "This week",
     subjects: "Subjects",
     history: "History",

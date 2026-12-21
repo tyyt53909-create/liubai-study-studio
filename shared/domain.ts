@@ -101,7 +101,34 @@ export interface Reminder {
 export interface Routine {
   days: { english: number; flexible: number; start: string }[];
 }
+export interface Exam {
+  id: string;
+  title: string;
+  exam_date: string | null;
+  subject_id: string | null;
+  note: string | null;
+  status: "active" | "archived";
+  created_at: string;
+  updated_at: string;
+  task_ids: string[];
+  task_count: number;
+  done_count: number;
+  logged: number;
+}
+export interface ExamCoverage {
+  subject_id: string;
+  last_at: string | null;
+  open_count: number;
+  topics: { topic_id: string; last_at: string | null; open_count: number }[];
+}
+export interface ExamDetail {
+  exam: Exam;
+  tasks: Task[];
+  totals: Record<string, number>;
+  coverage: ExamCoverage[];
+}
 export interface Snapshot {
+  exams?: Exam[];
   subjects: Subject[];
   topics: Topic[];
   tasks: Task[];

@@ -1994,6 +1994,9 @@ details[open] > summary svg:last-child {
     bottom: 140px;
     right: 50%;
     transform: translateX(50%);
+  }
+}
+
 /* Brand mark stays quiet: outline mark, no tagline on narrow screens. */
 .sidebar .brand {
   margin-bottom: 0;
@@ -2129,4 +2132,54 @@ details[open] > summary svg:last-child {
   .active-bar .active-title {
     margin-right: 2px;
   }
+}
+.exam-page .task-list + details,
+.exam-page .empty + details { margin-top: 28px; }
+.exam-card { border: 1px solid var(--line); border-radius: 12px; padding: 17px 18px; display: flex; gap: 14px; align-items: center; justify-content: space-between; }
+.exam-copy { min-width: 0; }
+.exam-card > .small { flex: none; white-space: nowrap; }
+.exam-copy .task-title { font-size: 1.05rem; }
+.exam-summary { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.exam-subject { display: inline-flex; align-items: center; gap: 5px; }
+.exam-subject .subject-dot { margin-top: 0; }
+.exam-form { margin-bottom: 24px; }
+.exam-archived > summary, .exam-finished > summary { gap: 8px; }
+.exam-back { margin-bottom: 14px; gap: 5px; }
+.exam-header { margin-bottom: 30px; }
+.exam-header h2 { font-size: 1.45rem; margin: 6px 0 8px; overflow-wrap: anywhere; }
+.exam-header .exam-note { color: var(--muted); font-size: 0.9rem; margin-bottom: 8px; white-space: pre-wrap; }
+.exam-header .exam-summary { margin-bottom: 14px; }
+.exam-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--muted); }
+.exam-coverage { margin-bottom: 32px; }
+.exam-coverage .hint { margin: -8px 0 6px; }
+.exam-coverage .topic-list { margin-bottom: 6px; }
+.coverage-subject strong { display: inline-flex; align-items: center; gap: 8px; }
+.coverage-subject .subject-dot { margin-top: 0; }
+.topic-list > .coverage-topic { padding: 11px 0 11px 16px; font-size: 0.86rem; }
+.coverage-topic strong { font-weight: 500; }
+.exam-finished { margin-top: 20px; }
+.exam-finished strong { font-weight: 500; }
+.exam-add { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; margin-top: 36px; padding-top: 24px; border-top: 1px solid var(--line); }
+.exam-add h3 { margin-bottom: 12px; }
+.exam-pick input[type="search"] { margin-bottom: 4px; }
+.pick-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 0.86rem; }
+.exam-capture form > label, .exam-capture .form-row > label { font-size: 0.83rem; }
+.exam-links .inline-form { margin: 8px 0 0; max-width: 460px; }
+.exam-links .inbox-row:first-of-type { padding-top: 0; }
+@media (max-width: 1150px) {
+  .exam-add { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .exam-card { padding: 13px 13px; gap: 10px; }
+  .exam-page .exam-copy .task-title { margin: 2px 0; }
+  .topic-list .coverage-subject .subject-dot { width: 8px; }
+  .topic-list .coverage-subject strong { width: 100%; }
+  .exam-page button,
+  .exam-page input,
+  .exam-page select,
+  .exam-links button,
+  .exam-links select,
+  .exam-page .task-actions .quick-move > summary { min-height: 44px; }
+  .exam-page .text-button { padding-inline: 6px; }
+  .exam-header h2 { font-size: 1.25rem; }
 }

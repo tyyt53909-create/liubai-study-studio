@@ -4,6 +4,7 @@ import { z } from "zod";
 import { configureAuth } from "./auth.ts";
 import { migrate, pool } from "./db.ts";
 import { allowedOrigins } from "./origin.ts";
+import exams from "./routes/exams.ts";
 import history from "./routes/history.ts";
 import reminders, { startReminderWorker } from "./routes/reminders.ts";
 import reviews from "./routes/reviews.ts";
@@ -51,6 +52,7 @@ app.use(
   reviews,
   settings,
   reminders,
+  exams,
 );
 app.use("/api", (_req, res) => res.status(404).json({ error: "找不到此功能" }));
 await migrate();

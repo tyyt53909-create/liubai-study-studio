@@ -18,6 +18,7 @@ export type UI = {
   setSelected: (v: string | null) => void;
   setCapture: (v: boolean) => void;
   setNotice: (v: string) => void;
+  openExam: (id: string) => void;
 };
 export const UIContext = createContext<UI | null>(null);
 export function useUI() {

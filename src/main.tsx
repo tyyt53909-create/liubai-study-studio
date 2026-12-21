@@ -2,6 +2,7 @@ import {
   BookOpen,
   CalendarDays,
   Check,
+  GraduationCap,
   History,
   Layers,
   Leaf,
@@ -22,6 +23,7 @@ import {
   isoDay,
   weekStart,
 } from "../shared/domain";
+import { ExamsPage } from "./components/Exams";
 import { HistoryPage } from "./components/History";
 import { Login } from "./components/Login";
 import { PlanningPage } from "./components/Planning";
@@ -39,6 +41,7 @@ import "./style.css";
 const navKeys = [
   ["today", Sun],
   ["tasks", Layers],
+  ["exams", GraduationCap],
   ["planning", CalendarDays],
   ["subjects", BookOpen],
   ["history", History],
@@ -58,7 +61,8 @@ function App() {
     [now, setNow] = useState(Date.now()),
     [filter, setFilter] = useState("open"),
     [search, setSearch] = useState(""),
-    [historyFilter, setHistoryFilter] = useState("all");
+    [historyFilter, setHistoryFilter] = useState("all"),
+    [examId, setExamId] = useState<string | null>(null);
   const offset = useRef(0),
     fetchVersion = useRef(0);
   const [notice, setNotice] = useState("");
@@ -220,6 +224,7 @@ function App() {
   }
   function go(p: string) {
     setPage(p);
+    setExamId(null);
     setSelected(null);
     setCapture(false);
     setError("");
@@ -328,6 +333,10 @@ function App() {
         setSelected,
         setCapture,
         setNotice,
+        openExam: (id) => {
+          go("exams");
+          setExamId(id);
+        },
       }}
     >
       <div
@@ -465,6 +474,9 @@ function App() {
                 search={search}
                 tasks={tasks}
               />
+            )}
+            {page === "exams" && (
+              <ExamsPage examId={examId} setExamId={setExamId} />
             )}
             {page === "planning" && <PlanningPage />}
             {page === "subjects" && <Subjects />}
