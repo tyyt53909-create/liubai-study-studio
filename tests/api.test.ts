@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import pg from "pg";
-import { capacity, isoDay, taskActual } from "../shared/domain.ts";
+import {
+  addDays,
+  capacity,
+  isoDay,
+  overdueTasks,
+  taskActual,
+} from "../shared/domain.ts";
 pg.types.setTypeParser(1082, (v) => v);
 const base = process.env.TEST_URL || "http://localhost:4318";
 const db = new pg.Pool({
@@ -824,10 +830,20 @@ test("v0.3 fixed reminders track plans atomically, opt out, invalidate claims an
     ).rows[0].remind_at_start,
     false,
   );
-  // Start on another day converts FIXED to DAY and removes only linked reminders.
+  // Start on another day moves FIXED to today with its time and linked reminder.
   await call(url, "PUT", { ...fixed, remind_at_start: true });
   await call(`/tasks/${t.id}/action`, "POST", { action: "start" });
-  assert.equal(await reminder(), undefined);
+  const startedPlan = (
+    await db.query("SELECT * FROM plans WHERE task_id=$1", [t.id])
+  ).rows[0];
+  assert.equal(startedPlan.level, "FIXED");
+  assert.equal(startedPlan.on_date, isoDay());
+  assert.equal(startedPlan.fixed_time, "20:00");
+  assert.equal(startedPlan.remind_at_start, true);
+  assert.equal(
+    (await reminder()).due_at.toISOString(),
+    new Date(`${isoDay()}T20:00:00+08:00`).toISOString(),
+  );
   await call(url, "PUT", { level: "WEEK", on_date: "2030-10-08" });
   const current = (
     await db.query(
@@ -1015,6 +1031,151 @@ test("capture can create a fixed plan and its linked reminder atomically", async
     (await db.query("SELECT count(*) n FROM reminders WHERE task_id=$1", [silent.id])).rows[0].n,
     "0",
   );
+});
+
+test("starting a FIXED task from another day keeps FIXED, its time and linked reminder", async () => {
+  await login();
+  const today = isoDay();
+  const planOf = async (id: string) =>
+    (await db.query("SELECT * FROM plans WHERE task_id=$1", [id])).rows[0];
+  const reminderOf = async (id: string) =>
+    (await db.query("SELECT * FROM reminders WHERE task_id=$1", [id])).rows[0];
+  const linked = await call(
+    "/tasks",
+    "POST",
+    { title: "Overdue fixed linked", on_date: addDays(today, -2), fixed_time: "07:15" },
+    201,
+  );
+  await call(`/tasks/${linked.id}/action`, "POST", { action: "start" });
+  const p = await planOf(linked.id);
+  assert.deepEqual(
+    [p.level, p.on_date, p.fixed_time, p.remind_at_start],
+    ["FIXED", today, "07:15", true],
+  );
+  const r = await reminderOf(linked.id);
+  const due = new Date(`${today}T07:15:00+08:00`);
+  assert.equal(r.source, "fixed");
+  assert.equal(r.due_at.toISOString(), due.toISOString());
+  // Already started, so a reminder time that has passed today does not notify again.
+  assert.equal(r.status, due.getTime() <= Date.now() ? "delivered" : "pending");
+  await call(`/tasks/${linked.id}/action`, "POST", { action: "stop" });
+
+  const silent = await call(
+    "/tasks",
+    "POST",
+    {
+      title: "Future fixed without linked reminder",
+      on_date: addDays(today, 3),
+      fixed_time: "21:40",
+      remind_at_start: false,
+    },
+    201,
+  );
+  const manualDue = new Date(Date.now() + 86400000).toISOString();
+  await call(`/tasks/${silent.id}/reminder`, "PUT", { due_at: manualDue });
+  await call(`/tasks/${silent.id}/action`, "POST", { action: "start" });
+  const q = await planOf(silent.id);
+  assert.deepEqual(
+    [q.level, q.on_date, q.fixed_time, q.remind_at_start],
+    ["FIXED", today, "21:40", false],
+  );
+  const manual = await reminderOf(silent.id);
+  assert.equal(manual.source, "manual");
+  assert.equal(manual.due_at.toISOString(), manualDue);
+  await call(`/tasks/${silent.id}/action`, "POST", { action: "stop" });
+
+  const day = await call(
+    "/tasks",
+    "POST",
+    { title: "Overdue day task", on_date: addDays(today, -1) },
+    201,
+  );
+  await call(`/tasks/${day.id}/action`, "POST", { action: "start" });
+  const d = await planOf(day.id);
+  assert.deepEqual([d.level, d.on_date, d.fixed_time], ["DAY", today, null]);
+  await call(`/tasks/${day.id}/action`, "POST", { action: "stop" });
+  for (const x of [linked, silent, day])
+    await call(`/tasks/${x.id}/action`, "POST", { action: "cancel" });
+});
+
+test("選入今天 payload keeps a FIXED task's time and moves its linked reminder to today", async () => {
+  await login();
+  const today = isoDay();
+  const t = await call(
+    "/tasks",
+    "POST",
+    { title: "Fixed choose today", on_date: addDays(today, 5), fixed_time: "19:30" },
+    201,
+  );
+  const before = (await db.query("SELECT * FROM reminders WHERE task_id=$1", [t.id])).rows[0];
+  // Mirrors planTask(t, "DAY") in src/main.tsx for a FIXED plan.
+  await call(`/tasks/${t.id}/plan`, "PUT", {
+    level: "FIXED",
+    on_date: today,
+    fixed_time: "19:30",
+    remind_at_start: true,
+  });
+  const p = (await db.query("SELECT * FROM plans WHERE task_id=$1", [t.id])).rows[0];
+  assert.deepEqual(
+    [p.level, p.on_date, p.fixed_time, p.remind_at_start],
+    ["FIXED", today, "19:30", true],
+  );
+  const r = (await db.query("SELECT * FROM reminders WHERE task_id=$1", [t.id])).rows[0];
+  assert.equal(r.source, "fixed");
+  assert.notEqual(r.id, before.id);
+  assert.equal(r.due_at.toISOString(), new Date(`${today}T19:30:00+08:00`).toISOString());
+
+  // An opted-out FIXED task stays opted out when moved to today.
+  await call(`/tasks/${t.id}/plan`, "PUT", {
+    level: "FIXED",
+    on_date: addDays(today, 1),
+    fixed_time: "19:30",
+    remind_at_start: false,
+  });
+  await call(`/tasks/${t.id}/plan`, "PUT", {
+    level: "FIXED",
+    on_date: today,
+    fixed_time: "19:30",
+    remind_at_start: false,
+  });
+  const silent = (await db.query("SELECT * FROM plans WHERE task_id=$1", [t.id])).rows[0];
+  assert.deepEqual([silent.level, silent.remind_at_start], ["FIXED", false]);
+  assert.equal(
+    (await db.query("SELECT count(*) n FROM reminders WHERE task_id=$1", [t.id])).rows[0].n,
+    "0",
+  );
+  await call(`/tasks/${t.id}/action`, "POST", { action: "cancel" });
+});
+
+test("overdue DAY/FIXED tasks are in the Today snapshot but outside today's capacity", async () => {
+  await login();
+  const today = isoDay();
+  const created = [
+    await call("/tasks", "POST", { title: "Overdue DAY snapshot", on_date: addDays(today, -3), estimated: 25 }, 201),
+    await call(
+      "/tasks",
+      "POST",
+      { title: "Overdue FIXED snapshot", on_date: addDays(today, -1), fixed_time: "08:00", estimated: 35 },
+      201,
+    ),
+  ];
+  const done = await call("/tasks", "POST", { title: "Overdue but completed", on_date: addDays(today, -1) }, 201);
+  await call(`/tasks/${done.id}/action`, "POST", { action: "complete" });
+  const r = await fetch(base + "/api/state", { headers: { Cookie: cookie } });
+  assert.equal(r.status, 200);
+  const state = await r.json();
+  const now = Date.parse(state.now);
+  const ids = overdueTasks(state, today).map((t) => t.id);
+  for (const t of created) assert.ok(ids.includes(t.id));
+  assert.ok(!ids.includes(done.id));
+  assert.ok(
+    ids.indexOf(created[0].id) < ids.indexOf(created[1].id),
+    "older original dates come first",
+  );
+  const flex = capacity(state, today, "FLEXIBLE", now);
+  assert.ok(!flex.planned.some((t) => created.some((x) => x.id === t.id)));
+  for (const t of created)
+    await call(`/tasks/${t.id}/action`, "POST", { action: "cancel" });
 });
 
 
