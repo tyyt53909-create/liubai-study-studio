@@ -1,4 +1,12 @@
-import { ArrowRight, BookOpen, Clock, Leaf, Play, Plus } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  ChevronDown,
+  Clock,
+  Leaf,
+  Play,
+  Plus,
+} from "lucide-react";
 import {
   addDays,
   finishEstimate,
@@ -224,6 +232,7 @@ export function TodayPage({
               <summary>
                 本週任務 <span className="count">{weekTasks.length}</span>
                 <span className="muted">未定哪天</span>
+                <ChevronDown size={16} aria-hidden="true" />
               </summary>
               <ul>
                 {weekTasks.map((t) => (

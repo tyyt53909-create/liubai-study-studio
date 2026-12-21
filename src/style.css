@@ -653,10 +653,21 @@ nav button.current small {
   padding: 10px 0;
   cursor: pointer;
   font-weight: 620;
+  list-style: none;
 }
 .week-tasks > summary .muted {
   font-size: 0.78rem;
   font-weight: 400;
+}
+.week-tasks > summary::-webkit-details-marker {
+  display: none;
+}
+.week-tasks > summary > svg {
+  margin-left: auto;
+  color: var(--muted);
+}
+.week-tasks[open] > summary > svg {
+  transform: rotate(180deg);
 }
 .week-tasks > ul {
   list-style: none;
@@ -1652,7 +1663,8 @@ details[open] > summary svg:last-child {
 .login-card { width:min(100%,400px); margin:0; }
 .login-card h1 { font-size:1.5rem; }
 .history-filters { display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; margin:20px 0; }
-.history-filters .history-search { flex:1; min-width:180px; max-width:340px; }
+.history-filters .history-search { flex:1; min-width:180px; max-width:340px; margin-left:auto; }
+@media (max-width: 760px) { .history-filters .history-search { max-width:none; flex-basis:100%; } .history-filters > label:last-child, .history-filters select { width:100%; } }
 .history-filters .history-search input { width:100%; }
 .history-matches h3 { font-size:.95rem; margin:18px 0 4px; }
 .history-matches h3:first-child { margin-top:0; }
@@ -1851,7 +1863,8 @@ details[open] > summary svg:last-child {
   .day-heading .assign-toggle,
   .day-section .empty .text-button,
   .history-filters input,
-  .history-filters select {
+  .history-filters select,
+  .assign-picker > .search {
     min-height: 44px;
   }
   .task-actions .icon-button,
