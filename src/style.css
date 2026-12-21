@@ -1994,6 +1994,9 @@ details[open] > summary svg:last-child {
     bottom: 140px;
     right: 50%;
     transform: translateX(50%);
+  }
+}
+
 /* Brand mark stays quiet: outline mark, no tagline on narrow screens. */
 .sidebar .brand {
   margin-bottom: 0;
