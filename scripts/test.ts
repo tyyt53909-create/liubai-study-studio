@@ -66,7 +66,15 @@ try {
   });
   const runner = spawn(
     process.execPath,
-    ["--import", "tsx", "--test", "tests/domain.test.ts", "tests/origin.test.ts", "tests/api.test.ts"],
+    [
+      "--import",
+      "tsx",
+      "--test",
+      "--test-concurrency=1",
+      "tests/domain.test.ts",
+      "tests/origin.test.ts",
+      "tests/api.test.ts",
+    ],
     {
       env: {
         ...process.env,

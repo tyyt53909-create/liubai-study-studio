@@ -1,6 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { addDays, isoDay, weekStart } from "../../shared/domain.ts";
+import {
+  historyCsv,
+  summarizeWeeks,
+  WEEK_COUNT,
+  type HistoryCsvRow,
+} from "../../shared/ownership.ts";
 import { pool } from "../db.ts";
 const app = Router();
 const query = z.object({
@@ -117,4 +123,68 @@ app.get("/api/history/archive", async (req, res) => {
   ).rows;
   res.json({ items: rows.slice(0, q.limit), hasMore: rows.length > q.limit });
 });
+app.get("/api/history/weeks", async (_req, res) => {
+  const [subjects, tasks, sessions, intervals] = await Promise.all([
+    pool.query("SELECT id, name FROM subjects"),
+    pool.query("SELECT id, subject_id, completed_at FROM tasks"),
+    pool.query("SELECT id, task_id FROM sessions"),
+    pool.query("SELECT session_id, start_at, end_at FROM intervals"),
+  ]);
+  const now = new Date();
+  res.json({
+    weeks: summarizeWeeks({
+      day: isoDay(now),
+      now: now.getTime(),
+      weeks: WEEK_COUNT,
+      subjects: subjects.rows,
+      tasks: tasks.rows,
+      sessions: sessions.rows,
+      intervals: intervals.rows,
+    }),
+  });
+});
+
+app.get("/api/history/export.csv", async (_req, res) => {
+  const rows = (
+    await pool.query(
+      `SELECT s.started_at,
+              COALESCE(sub.name, '未分類') AS subject,
+              COALESCE(tp.name, '') AS topic,
+              t.title,
+              COALESCE((
+                SELECT SUM(EXTRACT(EPOCH FROM (COALESCE(i.end_at, now()) - i.start_at))) / 60
+                FROM intervals i WHERE i.session_id = s.id
+              ), 0)::float8 AS minutes,
+              s.note
+         FROM sessions s
+         JOIN tasks t ON t.id = s.task_id
+         LEFT JOIN subjects sub ON sub.id = t.subject_id
+         LEFT JOIN topics tp ON tp.id = t.topic_id
+        ORDER BY s.started_at, s.id`,
+    )
+  ).rows as {
+    started_at: Date | string;
+    subject: string;
+    topic: string;
+    title: string;
+    minutes: number;
+    note: string;
+  }[];
+  const csvRows: HistoryCsvRow[] = rows.map((row) => ({
+    date: isoDay(row.started_at),
+    subject: row.subject,
+    topic: row.topic,
+    title: row.title,
+    minutes: Math.round(Number(row.minutes) * 10) / 10,
+    note: row.note ?? "",
+  }));
+  const day = isoDay();
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader(
+    "Content-Disposition",
+    `attachment; filename="liubai-history-${day}.csv"`,
+  );
+  res.send(historyCsv(csvRows));
+});
+
 export default app;
