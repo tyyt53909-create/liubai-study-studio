@@ -9,7 +9,7 @@
     "start": "node --env-file-if-exists=.env --import tsx server/index.ts",
     "test": "tsx scripts/test.ts",
     "check": "tsc --noEmit",
-    "test:unit": "tsx --test tests/domain.test.ts tests/origin.test.ts",
+    "test:unit": "tsx --test tests/domain.test.ts tests/origin.test.ts tests/shortcuts.test.ts",
     "setup": "node scripts/setup.mjs",
     "deploy": "bash scripts/deploy.sh"
   },

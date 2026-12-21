@@ -27,6 +27,8 @@ import {
 import { ExamsPage } from "./components/Exams";
 import { FocusMode } from "./components/FocusMode";
 import { HistoryPage } from "./components/History";
+import { QuickCapture } from "./components/QuickCapture";
+import { ShortcutHelp } from "./components/ShortcutHelp";
 import { ReviewsPage } from "./components/Reviews";
 import { Login } from "./components/Login";
 import { PlanningPage } from "./components/Planning";
@@ -41,6 +43,11 @@ import { startNotifications } from "./lib/notifications";
 import { sessionElapsed } from "./lib/session";
 import { timeText } from "./lib/time";
 import { dateLocale, t } from "./lib/i18n";
+import {
+  isTypingTarget,
+  shortcutFromEvent,
+  type ModalLayer,
+} from "./lib/shortcuts";
 import "./style.css";
 const navKeys = [
   ["today", Sun],
@@ -68,17 +75,28 @@ function App() {
     [search, setSearch] = useState(""),
     [historyFilter, setHistoryFilter] = useState("all"),
     [examId, setExamId] = useState<string | null>(null),
-    [focus, setFocus] = useState(false);
+    [focus, setFocus] = useState(false),
+    [quick, setQuick] = useState(false),
+    [help, setHelp] = useState(false);
   const offset = useRef(0),
     fetchVersion = useRef(0);
   const [notice, setNotice] = useState("");
-  const [online, setOnline] = useState(true),
+  const [online, setOnline] = useState(() => navigator.onLine),
     [busyNote, setBusyNote] = useState(""),
     [showBusy, setShowBusy] = useState(false);
   const busyRef = useRef(false);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const addTaskButton = useRef<HTMLButtonElement>(null);
+  const quickReturn = useRef<HTMLElement | null>(null);
+  const helpReturn = useRef<HTMLElement | null>(null);
+  const shortcutLive = useRef({
+    enabled: false,
+    timerRunning: false,
+    focus: false,
+    quick: false,
+    help: false,
+  });
   useEffect(() => {
     if (!focus) return;
     const leave = (e: KeyboardEvent) => {
@@ -169,16 +187,18 @@ function App() {
   }, [selected, capture]);
   useEffect(() => {
     if (!authenticated) return;
+    if (!navigator.onLine) setOnline(false);
     refresh().catch((e) => setError(e.message));
     const tick = setInterval(() => setNow(Date.now() + offset.current), 1000);
     const timer = setInterval(poll, 15000);
     const wentOffline = () => setOnline(false);
-    window.addEventListener("online", poll);
+    const cameOnline = () => poll();
+    window.addEventListener("online", cameOnline);
     window.addEventListener("offline", wentOffline);
     return () => {
       clearInterval(tick);
       clearInterval(timer);
-      window.removeEventListener("online", poll);
+      window.removeEventListener("online", cameOnline);
       window.removeEventListener("offline", wentOffline);
     };
   }, [authenticated]);
@@ -254,9 +274,97 @@ function App() {
     setExamId(null);
     setSelected(null);
     setCapture(false);
+    setQuick(false);
+    setHelp(false);
     setError("");
     window.scrollTo({ top: 0, behavior: "instant" });
   }
+  function rememberFocus(slot: { current: HTMLElement | null }) {
+    slot.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+  }
+  function restoreFocus(slot: { current: HTMLElement | null }, fallback?: HTMLElement | null) {
+    const back = slot.current && document.contains(slot.current) ? slot.current : fallback;
+    requestAnimationFrame(() => back?.focus());
+  }
+  function openQuick() {
+    rememberFocus(quickReturn);
+    setQuick(true);
+    setHelp(false);
+  }
+  function closeQuick() {
+    setQuick(false);
+    restoreFocus(quickReturn, addTaskButton.current);
+  }
+  function openHelp() {
+    rememberFocus(helpReturn);
+    setHelp(true);
+  }
+  function closeHelp() {
+    setHelp(false);
+    restoreFocus(helpReturn, addTaskButton.current);
+  }
+  shortcutLive.current.enabled = Boolean(authenticated && s);
+  shortcutLive.current.focus = focus;
+  shortcutLive.current.quick = quick;
+  shortcutLive.current.help = help;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      const live = shortcutLive.current;
+      if (!live.enabled) return;
+      if (event.key === "Escape") {
+        if (live.help) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          closeHelp();
+          return;
+        }
+        if (live.quick) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          closeQuick();
+        }
+        return;
+      }
+      const layer: ModalLayer = live.help
+        ? "help"
+        : live.quick
+          ? "capture"
+          : live.focus
+            ? "focus"
+            : "none";
+      const action = shortcutFromEvent(event, {
+        typing: isTypingTarget(event.target),
+        timerRunning: live.timerRunning,
+        layer,
+      });
+      if (!action) return;
+      event.preventDefault();
+      if (action.type === "capture") {
+        if (live.quick) {
+          document.getElementById("quick-capture-title")?.focus();
+          return;
+        }
+        openQuick();
+        return;
+      }
+      if (action.type === "help") {
+        if (live.help) closeHelp();
+        else openHelp();
+        return;
+      }
+      if (action.type === "tab") {
+        go(action.page);
+        return;
+      }
+      if (action.type === "focus") setFocus(true);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
   const shellLocale = s?.locale ?? "zh-Hant";
   const dict = t(shellLocale);
   if (!authenticated)
@@ -290,6 +398,8 @@ function App() {
     ["RUNNING", "PAUSED"].includes(x.state),
   );
   const activeTask = s.tasks.find((t) => t.id === active?.task_id);
+  shortcutLive.current.timerRunning = active?.state === "RUNNING";
+  shortcutLive.current.enabled = true;
   const open = s.tasks.filter(
     (t) => !["COMPLETED", "CANCELLED"].includes(t.status),
   );
@@ -370,6 +480,11 @@ function App() {
     >
       {focus && activeTask ? (
         <>
+          {!online && (
+            <div className="offline-banner focus-offline" role="status">
+              {dict.offlineBanner}
+            </div>
+          )}
           {error && (
             <div className="error focus-error" role="alert">
               {error}
@@ -459,20 +574,21 @@ function App() {
             )}
             <button
               ref={addTaskButton}
-              className="primary"
-              aria-expanded={capture}
+              className="quick-capture-trigger"
+              aria-haspopup="dialog"
+              aria-expanded={quick}
               onClick={() => {
-                setCapture(!capture);
-                setSelected(null);
+                if (quick) closeQuick();
+                else openQuick();
               }}
             >
               <Plus size={18} />
-              <span>{dict.addTask}</span>
+              <span>{dict.quickCapture}</span>
             </button>
           </header>
           {!online && (
             <div className="offline-banner" role="status">
-              {dict.offline}
+              {dict.offlineBanner}
             </div>
           )}
           {(busyNote || showBusy) && (
@@ -526,7 +642,16 @@ function App() {
             {page === "history" && <HistoryPage />}
             {page === "settings" && <RoutineSettings />}
           </div>
-          <footer className="content-footer">留一點空間，給真正的學習。</footer>
+          <footer className="content-footer">
+            <p>留一點空間，給真正的學習。</p>
+            <button
+              type="button"
+              className="text-button shortcut-link"
+              onClick={openHelp}
+            >
+              {dict.shortcuts}
+            </button>
+          </footer>
         </main>
         {activeTask && (
           <div className="active-bar" role="region" aria-label="目前學習">
@@ -608,6 +733,14 @@ function App() {
         )}
       </div>
       )}
+      {quick && (
+        <QuickCapture
+          error={error}
+          onClearError={() => setError("")}
+          onClose={closeQuick}
+        />
+      )}
+      {help && <ShortcutHelp onClose={closeHelp} />}
     </UIContext.Provider>
   );
 }
