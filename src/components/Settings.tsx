@@ -322,12 +322,14 @@ export function RoutineSettings() {
                 {st.installButton}
               </button>
             </div>
-          ) : (
+          ) : install.ios ? (
             <ol className="install-steps">
-              {(install.ios ? st.installIos : st.installOther).map((step) => (
+              {st.installIos.map((step) => (
                 <li key={step}>{step}</li>
               ))}
             </ol>
+          ) : (
+            <p className="hint">{st.installOther}</p>
           )}
         </section>
       )}

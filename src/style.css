@@ -1794,6 +1794,9 @@ details[open] > summary svg:last-child {
 @media (max-width: 760px) {
   .offline-banner {
     display: block;
+    position: sticky;
+    top: 8px;
+    z-index: 25;
     margin: 0 0 14px;
     padding: 8px 12px;
     border-radius: 8px;

@@ -26,7 +26,7 @@ function inUse(kind: string, u: { tasks: number; reviews: number }) {
     u.reviews ? `${u.reviews} 筆複習紀錄` : "",
   ].filter(Boolean);
   return new Problem(
-    `此${kind}仍有${parts.join("及")}，為保留學習紀錄不能刪除；可改名繼續使用。`,
+    `此${kind}仍有 ${parts.join("及")}，為保留學習紀錄不能刪除；可改名繼續使用。`,
     409,
   );
 }
