@@ -129,6 +129,27 @@ export function planIncludes(p: Plan, day: string) {
       ? p.on_date === weekStart(day)
       : (p.level === "DAY" || p.level === "FIXED") && p.on_date === day;
 }
+export function isOverdue(p: Plan | undefined, t: Task, day: string) {
+  return (
+    !!p &&
+    (t.status === "TODO" || t.status === "IN_PROGRESS") &&
+    (p.level === "DAY" || p.level === "FIXED") &&
+    p.on_date !== null &&
+    p.on_date < day
+  );
+}
+// Overdue tasks stay visible on Today but are not part of today's capacity until moved or started.
+export function overdueTasks(s: Snapshot, day: string) {
+  const plan = (t: Task) => s.plans.find((p) => p.task_id === t.id)!;
+  return s.tasks
+    .filter((t) => isOverdue(plan(t), t, day))
+    .sort(
+      (a, b) =>
+        plan(a).on_date!.localeCompare(plan(b).on_date!) ||
+        (plan(a).fixed_time ?? "").localeCompare(plan(b).fixed_time ?? "") ||
+        a.created_at.localeCompare(b.created_at),
+    );
+}
 export function intervalSeconds(i: Interval, now: number, day?: string) {
   let a = new Date(i.start_at).getTime(),
     b = i.end_at ? new Date(i.end_at).getTime() : now;
