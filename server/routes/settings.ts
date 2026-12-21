@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { Snapshot } from "../../shared/domain.ts";
-import { capacity, isoDay } from "../../shared/domain.ts";
+import {
+  capacity,
+  ENGLISH_ROUTINE_KEY,
+  isoDay,
+} from "../../shared/domain.ts";
 import { pool, tx } from "../db.ts";
 import { clock, minutes, Problem } from "../services/common.ts";
 import { snapshot } from "../services/snapshot.ts";
@@ -44,8 +48,11 @@ app.post("/api/routine/start", async (_req, res) => {
     if (allocation <= 0)
       throw new Problem("英文時間已安排到其他任務，直接開始那些任務即可");
     const subject = (
-      await c.query("SELECT id FROM subjects WHERE name='English'")
+      await c.query("SELECT id FROM subjects WHERE system_key=$1", [
+        ENGLISH_ROUTINE_KEY,
+      ])
     ).rows[0];
+    if (!subject) throw new Problem("找不到固定英文時間所屬的科目", 409);
     const task = (
       await c.query(
         "INSERT INTO tasks(title,subject_id,estimated,remaining,bucket,routine_date) VALUES('每日英文', $1,$2,$2,'ENGLISH',$3) RETURNING *",

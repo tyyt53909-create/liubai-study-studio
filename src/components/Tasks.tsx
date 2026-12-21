@@ -11,7 +11,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import type { Task } from "../../shared/domain";
-import { addDays, fmtMin, taskActual, taskRemaining } from "../../shared/domain";
+import {
+  addDays,
+  bucketForSubject,
+  fmtMin,
+  taskActual,
+  taskRemaining,
+} from "../../shared/domain";
 import { t as i18n } from "../lib/i18n";
 import { ArchiveTasks } from "./History";
 import { QuickMove, NextTask } from "./Workflow";
@@ -269,10 +275,7 @@ export function Capture({ onSaved }: { onSaved: (onDate: string | null) => void 
                 estimated: duration ? Number(duration) : null,
                 note: notes,
                 is_review: review,
-                bucket:
-                  s!.subjects.find((x) => x.id === subject)?.name === "English"
-                    ? "ENGLISH"
-                    : "FLEXIBLE",
+                bucket: bucketForSubject(s!.subjects, subject),
                 subtasks: subs
                   .split("\n")
                   .map((x) => x.trim())

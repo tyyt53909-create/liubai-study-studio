@@ -11,9 +11,14 @@ CREATE TABLE IF NOT EXISTS reviews(id uuid PRIMARY KEY DEFAULT gen_random_uuid()
 CREATE TABLE IF NOT EXISTS settings(id integer PRIMARY KEY CHECK(id=1),routine jsonb NOT NULL);
 CREATE TABLE IF NOT EXISTS reminders(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),task_id uuid NOT NULL UNIQUE REFERENCES tasks ON DELETE CASCADE,due_at timestamptz NOT NULL,delivered_at timestamptz,error text);
 CREATE TABLE IF NOT EXISTS push_subscriptions(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),endpoint text NOT NULL UNIQUE,subscription jsonb NOT NULL);
-INSERT INTO subjects(name,color) VALUES ('English','green'),('Chinese','blue'),('Biology','ochre'),('DT','purple') ON CONFLICT DO NOTHING;
-INSERT INTO topics(subject_id,name) SELECT id,'Writing' FROM subjects WHERE name IN ('English','Chinese') ON CONFLICT DO NOTHING;
-INSERT INTO topics(subject_id,name) SELECT id,'Classical Chinese' FROM subjects WHERE name='Chinese' ON CONFLICT DO NOTHING;
+-- Seed only an empty catalog; renamed or deleted subjects/topics must not reappear on restart.
+DO $$ BEGIN
+ IF NOT EXISTS (SELECT 1 FROM subjects) THEN
+  INSERT INTO subjects(name,color) VALUES ('English','green'),('Chinese','blue'),('Biology','ochre'),('DT','purple');
+  INSERT INTO topics(subject_id,name) SELECT id,'Writing' FROM subjects WHERE name IN ('English','Chinese');
+  INSERT INTO topics(subject_id,name) SELECT id,'Classical Chinese' FROM subjects WHERE name='Chinese';
+ END IF;
+END $$;
 INSERT INTO settings VALUES(1,'{"days":[{"english":0,"flexible":240,"start":"10:00"},{"english":120,"flexible":120,"start":"18:00"},{"english":120,"flexible":120,"start":"18:00"},{"english":120,"flexible":120,"start":"18:00"},{"english":120,"flexible":120,"start":"18:00"},{"english":120,"flexible":120,"start":"18:00"},{"english":0,"flexible":240,"start":"10:00"}]}') ON CONFLICT DO NOTHING;
 
 ALTER TABLE subtasks ADD COLUMN IF NOT EXISTS position bigserial;
