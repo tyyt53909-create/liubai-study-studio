@@ -1831,6 +1831,262 @@ test("local login accepts the 127.0.0.1 alias of a localhost origin", async () =
   assert.equal((await attempt("http://evil.example")).status, 403);
 });
 
+test("review workspace schedules optional follow-ups and orders least-recently-reviewed topics", async () => {
+  await login();
+  const migration = await readFile(
+    new URL("../server/migrations/008-review-cycle.sql", import.meta.url),
+    "utf8",
+  );
+  await db.query(migration);
+  await db.query(migration);
+
+  assert.equal((await fetch(base + "/api/reviews/workspace")).status, 401);
+  const cross = await fetch(base + "/api/reviews/schedule", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: cookie,
+      Origin: "https://attacker.invalid",
+    },
+    body: JSON.stringify({
+      subject_id: "00000000-0000-4000-8000-000000000001",
+      on_date: isoDay(),
+    }),
+  });
+  assert.equal(cross.status, 403);
+
+  await call("/reviews/workspace?subject=not-a-uuid", "GET", undefined, 400);
+  await call(
+    "/reviews/workspace?subject=00000000-0000-4000-8000-000000000099",
+    "GET",
+    undefined,
+    404,
+  );
+  await call("/reviews/schedule", "POST", {}, 400);
+  await call("/reviews/schedule", "POST", { on_date: isoDay() }, 400);
+  await call(
+    "/reviews/schedule",
+    "POST",
+    { subject_id: "bad", on_date: isoDay() },
+    400,
+  );
+  await call(
+    "/reviews/schedule",
+    "POST",
+    {
+      subject_id: "00000000-0000-4000-8000-000000000099",
+      on_date: "2026-02-30",
+    },
+    400,
+  );
+
+  await db.query("TRUNCATE tasks,reviews CASCADE");
+  const state = await call("/state");
+  const chinese = state.subjects.find((x: any) => x.name === "Chinese");
+  const biology = state.subjects.find((x: any) => x.name === "Biology");
+  const writing = state.topics.find(
+    (x: any) => x.subject_id === chinese.id && x.name === "Writing",
+  );
+  const classical = state.topics.find(
+    (x: any) => x.subject_id === chinese.id && x.name === "Classical Chinese",
+  );
+  const english = state.subjects.find(
+    (x: any) => x.system_key === ENGLISH_ROUTINE_KEY,
+  );
+  const originalEnglish = { name: english.name, color: english.color };
+
+  await call(
+    "/reviews",
+    "POST",
+    {
+      subject_id: chinese.id,
+      topic_id: writing.id,
+      reviewed_at: "2026-09-01T10:00:00+08:00",
+      duration: 20,
+    },
+    201,
+  );
+  await call(
+    "/reviews",
+    "POST",
+    {
+      subject_id: chinese.id,
+      topic_id: classical.id,
+      reviewed_at: "2026-09-05T10:00:00+08:00",
+      duration: 20,
+    },
+    201,
+  );
+
+  const sessionTask = await call(
+    "/tasks",
+    "POST",
+    {
+      title: "Biology session for stale order",
+      subject_id: biology.id,
+      estimated: 15,
+      is_review: false,
+    },
+    201,
+  );
+  await call(`/tasks/${sessionTask.id}/action`, "POST", { action: "start" });
+  await db.query(
+    "UPDATE intervals SET start_at=now()-interval '12 minutes' WHERE session_id IN (SELECT id FROM sessions WHERE task_id=$1)",
+    [sessionTask.id],
+  );
+  await call(`/tasks/${sessionTask.id}/action`, "POST", { action: "stop" });
+
+  const workspace = await call("/reviews/workspace");
+  const writingRow = workspace.stale.find((x: any) => x.topic_id === writing.id);
+  const classicalRow = workspace.stale.find(
+    (x: any) => x.topic_id === classical.id,
+  );
+  const biologyRow = workspace.stale.find(
+    (x: any) => x.subject_id === biology.id,
+  );
+  assert.ok(writingRow.last_review_at);
+  assert.ok(classicalRow.last_review_at);
+  assert.ok(classicalRow.last_at > writingRow.last_at);
+  assert.ok(biologyRow.last_session_at);
+  assert.ok(
+    workspace.stale.findIndex((x: any) => x.topic_id === writing.id) <
+      workspace.stale.findIndex((x: any) => x.topic_id === classical.id),
+  );
+  const never = workspace.stale.filter((x: any) => !x.last_at);
+  const studied = workspace.stale.filter((x: any) => x.last_at);
+  if (never.length && studied.length)
+    assert.ok(
+      workspace.stale.findIndex((x: any) => !x.last_at) <
+        workspace.stale.findIndex((x: any) => x.last_at),
+    );
+
+  const filtered = await call("/reviews/workspace?subject=" + chinese.id);
+  assert.ok(filtered.stale.every((x: any) => x.subject_id === chinese.id));
+
+  const source = await call(
+    "/tasks",
+    "POST",
+    {
+      title: "Chinese writing practice",
+      subject_id: chinese.id,
+      topic_id: writing.id,
+      estimated: 25,
+      is_review: false,
+    },
+    201,
+  );
+  await call(`/tasks/${source.id}/action`, "POST", { action: "start" });
+  await call(`/tasks/${source.id}/action`, "POST", { action: "complete" });
+  const follow = await call(
+    "/reviews/schedule",
+    "POST",
+    {
+      task_id: source.id,
+      on_date: addDays(isoDay(), 7),
+      remind: true,
+    },
+    201,
+  );
+  assert.equal(follow.is_review, true);
+  assert.equal(follow.subject_id, chinese.id);
+  assert.equal(follow.topic_id, writing.id);
+  assert.equal(follow.bucket, "FLEXIBLE");
+  const followPlan = (
+    await db.query("SELECT * FROM plans WHERE task_id=$1", [follow.id])
+  ).rows[0];
+  assert.equal(followPlan.level, "DAY");
+  assert.equal(followPlan.on_date, addDays(isoDay(), 7));
+  const reminder = (
+    await db.query("SELECT * FROM reminders WHERE task_id=$1", [follow.id])
+  ).rows[0];
+  assert.ok(reminder);
+
+  const todayReview = await call(
+    "/reviews/schedule",
+    "POST",
+    {
+      subject_id: chinese.id,
+      topic_id: classical.id,
+      on_date: isoDay(),
+    },
+    201,
+  );
+  const laterReview = await call(
+    "/reviews/schedule",
+    "POST",
+    {
+      subject_id: biology.id,
+      on_date: addDays(isoDay(), 3),
+    },
+    201,
+  );
+  const loose = await call(
+    "/reviews/schedule",
+    "POST",
+    {
+      subject_id: chinese.id,
+      topic_id: writing.id,
+      on_date: null,
+    },
+    201,
+  );
+  const secondToday = await call(
+    "/reviews/schedule",
+    "POST",
+    {
+      subject_id: biology.id,
+      on_date: isoDay(),
+    },
+    201,
+  );
+  const listed = await call("/reviews/workspace");
+  assert.ok(listed.due.some((x: any) => x.id === todayReview.id));
+  assert.ok(listed.due.some((x: any) => x.id === secondToday.id));
+  assert.ok(listed.upcoming.some((x: any) => x.id === follow.id));
+  assert.ok(listed.upcoming.some((x: any) => x.id === laterReview.id));
+  assert.ok(listed.unscheduled.some((x: any) => x.id === loose.id));
+  assert.equal(
+    listed.due.find((x: any) => x.id === todayReview.id).is_review,
+    true,
+  );
+
+  const mismatch = await call(
+    "/reviews/schedule",
+    "POST",
+    {
+      subject_id: biology.id,
+      topic_id: writing.id,
+      on_date: isoDay(),
+    },
+    400,
+  );
+  assert.match(mismatch.error, /Topic/);
+
+  try {
+    await call("/subjects/" + english.id, "PATCH", {
+      name: "英文 (DSE)",
+      color: "rose",
+    });
+    const renamed = await call(
+      "/reviews/schedule",
+      "POST",
+      {
+        subject_id: english.id,
+        on_date: addDays(isoDay(), 3),
+      },
+      201,
+    );
+    assert.equal(renamed.bucket, "ENGLISH");
+    assert.equal(renamed.is_review, true);
+    assert.equal(
+      bucketForSubject((await call("/state")).subjects, english.id),
+      "ENGLISH",
+    );
+  } finally {
+    await call("/subjects/" + english.id, "PATCH", originalEnglish);
+  }
+});
+
 async function snapshot() {
   const r = await fetch(base + "/api/state", { headers: { Cookie: cookie } });
   assert.equal(r.status, 200);

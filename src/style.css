@@ -2169,6 +2169,44 @@ details[open] > summary svg:last-child {
 @media (max-width: 1150px) {
   .exam-add { grid-template-columns: 1fr; }
 }
+.review-page { display: grid; gap: 28px; }
+.review-lead { margin-top: -8px; }
+.review-filter { max-width: 280px; }
+.review-page section { display: grid; gap: 12px; }
+.review-task-card,
+.stale-review-row {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.review-task-copy { min-width: 0; }
+.review-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  align-items: end;
+}
+.review-task-actions .inline-form { margin: 0; }
+.next-review { display: grid; gap: 12px; margin-top: 8px; }
+.next-review .move-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.next-review-panel { margin: 16px 0; }
+.next-review-panel > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.review-page button,
+.review-page input,
+.review-page select,
+.review-page .manual-review > summary,
+.next-review button,
+.next-review input,
+.next-review-panel > summary {
+  min-height: 44px;
+}
+.review-page .text-button,
+.next-review .text-button { min-height: 44px; }
 .checkpoint-note {
   margin: 6px 0 0;
   color: var(--muted);
@@ -2281,6 +2319,14 @@ details[open] > summary svg:last-child {
   }
 }
 @media (max-width: 760px) {
+  nav button { font-size: 0.58rem; padding-inline: 0; }
+  .review-task-card,
+  .stale-review-row { flex-direction: column; padding: 13px; }
+  .review-task-actions { width: 100%; justify-content: stretch; }
+  .review-task-actions > button,
+  .review-task-actions .inline-form,
+  .review-filter,
+  .review-filter select { width: 100%; }
   .focus-mode {
     padding: 18px 16px 28px;
   }

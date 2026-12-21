@@ -24,6 +24,7 @@ import { t as i18n } from "../lib/i18n";
 import { localDateTime } from "../lib/time";
 import { ExamLinks } from "./Exams";
 import { Timeline } from "./History";
+import { ScheduleReview } from "./Reviews";
 import { SessionLog } from "./SessionLog";
 import { QuickMove, NextTask } from "./Workflow";
 import { checkpointOf } from "../lib/session";
@@ -231,7 +232,21 @@ export function Detail({ t }: { t: Task }) {
           </div>
         </>
       )}
-      {t.status === "COMPLETED" && <NextTask t={t} />}
+      {t.status === "COMPLETED" && (
+        <>
+          <NextTask t={t} />
+          <details className="next-review-panel">
+            <summary>安排下一次複習（可選）</summary>
+            <ScheduleReview task={t} />
+          </details>
+        </>
+      )}
+      {!ended && t.subject_id && (
+        <details className="next-review-panel">
+          <summary>預先安排下一次複習（可選）</summary>
+          <ScheduleReview task={t} compact />
+        </details>
+      )}
       <div className="detail-stats">
         <span>
           原先預估{" "}

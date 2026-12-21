@@ -5,6 +5,7 @@ import {
   GraduationCap,
   History,
   Layers,
+  RotateCcw,
   Leaf,
   Pause,
   Play,
@@ -26,6 +27,7 @@ import {
 import { ExamsPage } from "./components/Exams";
 import { FocusMode } from "./components/FocusMode";
 import { HistoryPage } from "./components/History";
+import { ReviewsPage } from "./components/Reviews";
 import { Login } from "./components/Login";
 import { PlanningPage } from "./components/Planning";
 import { RoutineSettings } from "./components/Settings";
@@ -44,6 +46,7 @@ const navKeys = [
   ["today", Sun],
   ["tasks", Layers],
   ["exams", GraduationCap],
+  ["reviews", RotateCcw],
   ["planning", CalendarDays],
   ["subjects", BookOpen],
   ["history", History],
@@ -517,6 +520,7 @@ function App() {
             {page === "exams" && (
               <ExamsPage examId={examId} setExamId={setExamId} />
             )}
+            {page === "reviews" && <ReviewsPage />}
             {page === "planning" && <PlanningPage />}
             {page === "subjects" && <Subjects />}
             {page === "history" && <HistoryPage />}
