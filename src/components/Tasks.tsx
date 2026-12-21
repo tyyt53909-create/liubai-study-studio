@@ -9,7 +9,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Task } from "../../shared/domain";
 import {
   addDays,
@@ -184,9 +184,15 @@ export function TaskCard({
 export const List = ({
   tasks,
   add = false,
+  emptyTitle = "這裡還有留白",
+  emptyText = "先記下想到的學習內容，準備好後再安排。",
+  emptyAction,
 }: {
   tasks: Task[];
   add?: boolean;
+  emptyTitle?: string;
+  emptyText?: string;
+  emptyAction?: ReactNode;
 }) => {
   const {
     s,
@@ -214,11 +220,13 @@ export const List = ({
   ) : (
     <div className="empty">
       <Layers size={26} />
-      <h3>這裡還有留白</h3>
-      <p>先記下想到的學習內容，準備好後再安排。</p>
-      <button className="text-button" onClick={() => setCapture(true)}>
-        新增第一個任務 <ArrowRight size={15} />
-      </button>
+      <h3>{emptyTitle}</h3>
+      <p>{emptyText}</p>
+      {emptyAction ?? (
+        <button className="text-button" onClick={() => setCapture(true)}>
+          新增第一個任務 <ArrowRight size={15} />
+        </button>
+      )}
     </div>
   );
 };

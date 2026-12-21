@@ -9,6 +9,7 @@ const query = z.object({
   task: z.string().uuid().optional(),
   offset: z.coerce.number().int().min(0).max(1000000).default(0),
   limit: z.coerce.number().int().min(1).max(50).default(30),
+  search: z.string().trim().max(200).default(""),
 });
 function bounds(period: string) {
   const day = isoDay();
@@ -26,7 +27,7 @@ app.get("/api/history/tasks", async (req, res) => {
     [from, to] = bounds(q.period);
   const rows = (
     await pool.query(
-      `SELECT e.*,t.title,t.subject_id,t.status,t.completed_at,t.cancelled_at FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE ($1::uuid IS NULL OR t.subject_id=$1) AND ($2::uuid IS NULL OR t.id=$2) AND ($3::timestamptz IS NULL OR e.occurred_at>=$3) AND ($4::timestamptz IS NULL OR e.occurred_at<$4) ORDER BY e.occurred_at DESC,e.id DESC LIMIT $5 OFFSET $6`,
+      `SELECT e.*,t.title,t.subject_id,t.status,t.completed_at,t.cancelled_at FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE ($1::uuid IS NULL OR t.subject_id=$1) AND ($2::uuid IS NULL OR t.id=$2) AND ($3::timestamptz IS NULL OR e.occurred_at>=$3) AND ($4::timestamptz IS NULL OR e.occurred_at<$4) AND ($7::text='' OR strpos(lower(t.title),lower($7))>0) ORDER BY e.occurred_at DESC,e.id DESC LIMIT $5 OFFSET $6`,
       [
         q.subject || null,
         q.task || null,
@@ -34,6 +35,7 @@ app.get("/api/history/tasks", async (req, res) => {
         to ? to + "T00:00:00+08:00" : null,
         q.limit + 1,
         q.offset,
+        q.search,
       ],
     )
   ).rows;
@@ -61,13 +63,14 @@ app.get("/api/history/reviews", async (req, res) => {
     [from, to] = bounds(q.period);
   const rows = (
     await pool.query(
-      `SELECT * FROM reviews WHERE ($1::uuid IS NULL OR subject_id=$1) AND ($2::timestamptz IS NULL OR reviewed_at>=$2) AND ($3::timestamptz IS NULL OR reviewed_at<$3) ORDER BY reviewed_at DESC,id DESC LIMIT $4 OFFSET $5`,
+      `SELECT r.* FROM reviews r LEFT JOIN topics tp ON tp.id=r.topic_id WHERE ($1::uuid IS NULL OR r.subject_id=$1) AND ($2::timestamptz IS NULL OR r.reviewed_at>=$2) AND ($3::timestamptz IS NULL OR r.reviewed_at<$3) AND ($6::text='' OR strpos(lower(r.note),lower($6))>0 OR strpos(lower(COALESCE(tp.name,'')),lower($6))>0) ORDER BY r.reviewed_at DESC,r.id DESC LIMIT $4 OFFSET $5`,
       [
         q.subject || null,
         from ? from + "T00:00:00+08:00" : null,
         to ? to + "T00:00:00+08:00" : null,
         q.limit + 1,
         q.offset,
+        q.search,
       ],
     )
   ).rows;
@@ -94,7 +97,6 @@ app.get("/api/history/archive", async (req, res) => {
     .extend({
       status: z.enum(["COMPLETED", "CANCELLED"]).optional(),
       legacy: z.enum(["true"]).optional(),
-      search: z.string().trim().max(200).default(""),
     })
     .parse(req.query);
   const rows = (

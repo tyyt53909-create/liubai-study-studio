@@ -186,24 +186,34 @@ export function HistoryPage() {
     [subject, setSubject] = useState(""),
     [offset, setOffset] = useState(0),
     [revision, setRevision] = useState(0),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [search, setSearch] = useState(""),
+    [query, setQuery] = useState("");
   const [data, setData] = useState<{
     items: any[];
     hasMore: boolean;
     completedThisMonth?: number;
   }>({ items: [], hasMore: false });
   useEffect(() => {
+    const timer = setTimeout(() => {
+      if (search.trim() === query) return;
+      setQuery(search.trim());
+      setOffset(0);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search, query]);
+  useEffect(() => {
     let live = true;
     setError("");
     api(
-      `/history/${kind}?period=${period}&offset=${offset}${subject ? "&subject=" + subject : ""}`,
+      `/history/${kind}?period=${period}&offset=${offset}${subject ? "&subject=" + subject : ""}${query ? "&search=" + encodeURIComponent(query) : ""}`,
     )
       .then((r) => live && setData(r))
       .catch((e) => live && setError(e.message));
     return () => {
       live = false;
     };
-  }, [kind, period, subject, offset, revision]);
+  }, [kind, period, subject, offset, revision, query]);
   const change = (set: (v: string) => void, v: string) => {
     setData({ items: [], hasMore: false });
     set(v);
@@ -244,6 +254,17 @@ export function HistoryPage() {
             </button>
           ))}
         </div>
+        <label className="history-search">
+          搜尋紀錄
+          <input
+            type="search"
+            className="search"
+            placeholder={kind === "tasks" ? "任務名稱…" : "Topic 或備註…"}
+            value={search}
+            maxLength={200}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
         <label>
           科目篩選
           <select
@@ -266,10 +287,18 @@ export function HistoryPage() {
       )}
       {kind === "tasks" ? (
         <>
-          <p>
-            本月完成 <strong>{data.completedThisMonth ?? 0}</strong> 個任務{" "}
-            <span className="muted">· 按實際完成時間</span>
-          </p>
+          {query ? (
+            <section className="history-matches" aria-label="符合的已完成任務">
+              <h3>已完成的任務</h3>
+              <ArchiveTasks status="COMPLETED" search={query} subject={subject} />
+              <h3>學習與安排紀錄</h3>
+            </section>
+          ) : (
+            <p>
+              本月完成 <strong>{data.completedThisMonth ?? 0}</strong> 個任務{" "}
+              <span className="muted">· 按實際完成時間</span>
+            </p>
+          )}
           {data.items.map((e) => (
             <div key={e.id}>
               <span className="muted">
@@ -279,14 +308,18 @@ export function HistoryPage() {
             </div>
           ))}
         </>
+      ) : query && !data.items.length ? (
+        <p className="muted">沒有符合「{query}」的複習紀錄。</p>
       ) : (
         <ReviewRows reviews={data.items} />
       )}
       {!data.items.length && kind === "tasks" && (
-        <p className="muted">此期間尚無任務事件。</p>
+        <p className="muted">
+          {query ? `此期間沒有符合「${query}」的紀錄。` : "此期間尚無任務事件。"}
+        </p>
       )}
       <Pager offset={offset} more={data.hasMore} setOffset={setOffset} />
-      {kind === "tasks" && period === "all" && (
+      {kind === "tasks" && period === "all" && !query && (
         <details>
           <summary>v0.2 前時間未知的已結束任務</summary>
           <ArchiveTasks legacy subject={subject} />
