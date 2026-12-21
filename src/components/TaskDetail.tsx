@@ -1,12 +1,22 @@
-import { Check, ChevronDown, Pause, Play, Square, X } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { Level, Task } from "../../shared/domain";
+import {
+  Check,
+  ChevronDown,
+  Pause,
+  Pencil,
+  Play,
+  Square,
+  X,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import type { Level, Subtask, Task } from "../../shared/domain";
 import {
   addDays,
+  bucketForSubject,
   fmtMin,
   taskActual,
   taskRemaining,
 } from "../../shared/domain";
+import { ConfirmDelete } from "./ConfirmDelete";
 
 import { api } from "../lib/api";
 import { useUI } from "../lib/context";
@@ -35,12 +45,12 @@ export function Detail({ t }: { t: Task }) {
   const dict = i18n(s!.locale);
   const plan = s!.plans.find((p) => p.task_id === t.id)!;
   const rem = s!.reminders.find((x) => x.task_id === t.id);
+  const liveRemaining = String(Math.round(taskRemaining(s!, t, now) * 10) / 10);
   const [level, setLevel] = useState<Level>(plan.level),
     [date, setDate] = useState(plan.on_date ?? day),
     [fixed, setFixed] = useState(plan.fixed_time ?? "20:00"),
-    [remaining, setRemaining] = useState(
-      String(Math.round(taskRemaining(s!, t, now) * 10) / 10),
-    ),
+    [remaining, setRemaining] = useState(liveRemaining),
+    [remainingDirty, setRemainingDirty] = useState(false),
     [sub, setSub] = useState(""),
     [reminder, setReminder] = useState(
       rem ? localDateTime(new Date(rem.due_at)) : "",
@@ -52,9 +62,11 @@ export function Detail({ t }: { t: Task }) {
     [estimate, setEstimate] = useState(
       t.estimated === null ? "" : String(t.estimated),
     ),
+    [isReview, setIsReview] = useState(t.is_review),
     [linked, setLinked] = useState(
       plan.level === "FIXED" ? !!plan.remind_at_start : true,
     );
+  const remainingFocused = useRef(false);
   useEffect(() => {
     setLevel(plan.level);
     setDate(plan.on_date ?? day);
@@ -64,10 +76,13 @@ export function Detail({ t }: { t: Task }) {
   useEffect(() => {
     setReminder(rem ? localDateTime(new Date(rem.due_at)) : "");
   }, [rem?.id, rem?.due_at]);
+  // Follow the live countdown only while the field is untouched and not focused.
   useEffect(() => {
-    setRemaining(String(Math.round(taskRemaining(s, t, now) * 10) / 10));
-  }, [t.remaining, t.estimated]);
+    if (!remainingDirty && !remainingFocused.current)
+      setRemaining(liveRemaining);
+  }, [liveRemaining, remainingDirty]);
   const ended = ["COMPLETED", "CANCELLED"].includes(t.status);
+  const running = activeTask?.id === t.id && active?.state === "RUNNING";
   const subs = s!.subtasks.filter((x) => x.task_id === t.id);
   return (
     <section className="editor" aria-label="任務詳情">
@@ -206,21 +221,7 @@ export function Detail({ t }: { t: Task }) {
       {subs.length > 0 && (
         <div className="subtask-list">
           {subs.map((x) => (
-            <label className="check-label" key={x.id}>
-              <input
-                type="checkbox"
-                checked={x.completed}
-                disabled={ended || busy}
-                onChange={(e) =>
-                  run(() =>
-                    api("/subtasks/" + x.id, "PATCH", {
-                      completed: e.target.checked,
-                    }),
-                  )
-                }
-              />
-              <span className={x.completed ? "done" : ""}>{x.title}</span>
-            </label>
+            <SubtaskRow key={x.id} x={x} ended={ended} />
           ))}
         </div>
       )}
@@ -250,10 +251,12 @@ export function Detail({ t }: { t: Task }) {
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  run(() =>
-                    api("/tasks/" + t.id, "PATCH", {
-                      remaining: Number(remaining),
-                    }),
+                  run(
+                    () =>
+                      api("/tasks/" + t.id, "PATCH", {
+                        remaining: Number(remaining),
+                      }),
+                    () => setRemainingDirty(false),
                   );
                 }}
               >
@@ -266,11 +269,32 @@ export function Detail({ t }: { t: Task }) {
                       max="1440"
                       step="0.1"
                       value={remaining}
-                      onChange={(e) => setRemaining(e.target.value)}
+                      onFocus={() => (remainingFocused.current = true)}
+                      onBlur={() => {
+                        remainingFocused.current = false;
+                        if (!remainingDirty) setRemaining(liveRemaining);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape" && remainingDirty) {
+                          e.preventDefault();
+                          setRemainingDirty(false);
+                          setRemaining(liveRemaining);
+                        }
+                      }}
+                      onChange={(e) => {
+                        setRemaining(e.target.value);
+                        setRemainingDirty(true);
+                      }}
                     />
                   </label>
                   <button disabled={busy}>更新估時</button>
                 </div>
+                {remainingDirty && running && (
+                  <p className="hint" aria-live="polite">
+                    計時進行中，目前實際剩餘 {fmtMin(Number(liveRemaining))}{" "}
+                    分鐘；儲存後以你輸入的分鐘為準。按 Esc 還原。
+                  </p>
+                )}
               </form>
             </>
           )}
@@ -439,11 +463,8 @@ export function Detail({ t }: { t: Task }) {
                     subject_id: subject || null,
                     topic_id: topic || null,
                     estimated: estimate ? Number(estimate) : null,
-                    bucket:
-                      s.subjects.find((x) => x.id === subject)?.name ===
-                      "English"
-                        ? "ENGLISH"
-                        : "FLEXIBLE",
+                    is_review: isReview,
+                    bucket: bucketForSubject(s.subjects, subject),
                   }),
                 );
               }}
@@ -515,6 +536,14 @@ export function Detail({ t }: { t: Task }) {
                   onChange={(e) => setNote(e.target.value)}
                 />
               </label>
+              <label className="check-label">
+                <input
+                  type="checkbox"
+                  checked={isReview}
+                  onChange={(e) => setIsReview(e.target.checked)}
+                />
+                此任務是複習，學習後自動留下紀錄
+              </label>
               <button disabled={busy}>儲存內容</button>
             </form>
             <button
@@ -537,5 +566,100 @@ export function Detail({ t }: { t: Task }) {
       {ended && t.note && <p>{t.note}</p>}
       <Timeline task={t} />
     </section>
+  );
+}
+
+function SubtaskRow({ x, ended }: { x: Subtask; ended: boolean }) {
+  const { busy, run, setNotice } = useUI();
+  const [editing, setEditing] = useState(false),
+    [value, setValue] = useState(x.title);
+  if (editing)
+    return (
+      <form
+        className="subtask-row editing"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (value.trim() === x.title) return setEditing(false);
+          run(
+            () => api("/subtasks/" + x.id, "PATCH", { title: value }),
+            () => setEditing(false),
+          );
+        }}
+      >
+        <input
+          autoFocus
+          required
+          maxLength={200}
+          aria-label="子項名稱"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setValue(x.title);
+              setEditing(false);
+            }
+          }}
+        />
+        <button className="small primary" disabled={busy || !value.trim()}>
+          儲存
+        </button>
+        <button
+          type="button"
+          className="small"
+          onClick={() => {
+            setValue(x.title);
+            setEditing(false);
+          }}
+        >
+          取消
+        </button>
+      </form>
+    );
+  return (
+    <div className="subtask-row">
+      <label className="check-label">
+        <input
+          type="checkbox"
+          checked={x.completed}
+          disabled={ended || busy}
+          onChange={(e) =>
+            run(() =>
+              api("/subtasks/" + x.id, "PATCH", {
+                completed: e.target.checked,
+              }),
+            )
+          }
+        />
+        <span className={x.completed ? "done" : ""}>{x.title}</span>
+      </label>
+      {!ended && (
+        <span className="row-actions">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={"重新命名子項：" + x.title}
+            title="重新命名"
+            disabled={busy}
+            onClick={() => {
+              setValue(x.title);
+              setEditing(true);
+            }}
+          >
+            <Pencil size={15} />
+          </button>
+          <ConfirmDelete
+            label={"刪除子項：" + x.title}
+            disabled={busy}
+            onConfirm={() =>
+              run(
+                () => api("/subtasks/" + x.id, "DELETE"),
+                () => setNotice(`已刪除子項「${x.title}」。`),
+              )
+            }
+          />
+        </span>
+      )}
+    </div>
   );
 }
