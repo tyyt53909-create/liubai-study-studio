@@ -71,6 +71,9 @@ export interface Session {
   started_at: string;
   ended_at: string | null;
   elapsed_closed?: number;
+  note?: string;
+  source?: "TIMER" | "MANUAL";
+  duration?: number;
 }
 export interface Interval {
   id: string;
@@ -139,6 +142,7 @@ export interface Snapshot {
   reviews: Review[];
   reminders: Reminder[];
   totals?: Record<string, { total: number; today: number; day: string }>;
+  checkpoints?: Record<string, string>;
   routine: Routine;
   locale: "zh-Hant" | "en";
   now: string;

@@ -13,6 +13,7 @@ export const date = z
   );
 export const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const instant = z.string().datetime({ offset: true });
+export const sessionNote = z.string().trim().max(200);
 export const taskInput = z.object({
   title,
   subject_id: id.nullable().default(null),
@@ -55,6 +56,28 @@ export async function closeInterval(c: PoolClient, s: Session, at: Date) {
       [s.task_id, elapsed],
     );
 }
+export async function sessionMinutes(c: PoolClient, sessionId: string) {
+  return Number(
+    (
+      await c.query(
+        "SELECT COALESCE(SUM(EXTRACT(EPOCH FROM(end_at-start_at))/60),0) AS n FROM intervals WHERE session_id=$1 AND end_at IS NOT NULL",
+        [sessionId],
+      )
+    ).rows[0].n,
+  );
+}
+export async function adjustRemaining(
+  c: PoolClient,
+  t: Task,
+  deltaMinutes: number,
+) {
+  if (!deltaMinutes || t.estimated === null) return;
+  if (t.status === "COMPLETED" || t.status === "CANCELLED") return;
+  await c.query(
+    "UPDATE tasks SET remaining=LEAST($3::double precision, GREATEST(0, remaining-$2)) WHERE id=$1",
+    [t.id, deltaMinutes, t.estimated],
+  );
+}
 export async function recordReview(
   c: PoolClient,
   s: Session,
@@ -62,17 +85,28 @@ export async function recordReview(
   at: Date,
 ) {
   if (!t.is_review || !t.subject_id) return;
-  const duration = Number(
-    (
-      await c.query(
-        "SELECT COALESCE(SUM(EXTRACT(EPOCH FROM(end_at-start_at))/60),0) AS n FROM intervals WHERE session_id=$1",
-        [s.id],
-      )
-    ).rows[0].n,
-  );
+  const duration = await sessionMinutes(c, s.id);
   if (duration > 0)
     await c.query(
       "INSERT INTO reviews(subject_id,topic_id,session_id,reviewed_at,duration,source) VALUES($1,$2,$3,$4,$5,'SESSION') ON CONFLICT(session_id) DO NOTHING",
       [t.subject_id, t.topic_id, s.id, at, duration],
     );
+}
+export async function syncSessionReview(
+  c: PoolClient,
+  s: Session,
+  t: Task,
+  at: Date,
+) {
+  const duration = await sessionMinutes(c, s.id);
+  if (!t.is_review || !t.subject_id || duration <= 0) {
+    await c.query("DELETE FROM reviews WHERE session_id=$1", [s.id]);
+    return;
+  }
+  await c.query(
+    `INSERT INTO reviews(subject_id,topic_id,session_id,reviewed_at,duration,source)
+     VALUES($1,$2,$3,$4,$5,'SESSION')
+     ON CONFLICT(session_id) DO UPDATE SET duration=EXCLUDED.duration, reviewed_at=EXCLUDED.reviewed_at, subject_id=EXCLUDED.subject_id, topic_id=EXCLUDED.topic_id`,
+    [t.subject_id, t.topic_id, s.id, at, duration],
+  );
 }

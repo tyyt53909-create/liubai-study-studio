@@ -25,6 +25,7 @@ import { QuickMove, NextTask } from "./Workflow";
 
 import { api } from "../lib/api";
 import { useUI } from "../lib/context";
+import { checkpointOf } from "../lib/session";
 export function TaskCard({
   t,
   showAdd = false,
@@ -51,8 +52,10 @@ export function TaskCard({
     setSelected,
     setCapture,
     setNotice,
+    setFocus,
   } = useUI();
   const dict = i18n(s!.locale);
+  const checkpoint = checkpointOf(s!, t.id);
   const subject = s!.subjects.find((x) => x.id === t.subject_id) ?? {
     name: s!.locale === "en" ? "Uncategorized" : "未分類",
     color: "blue",
@@ -86,6 +89,9 @@ export function TaskCard({
           >
             {t.title}
           </button>
+          {checkpoint && t.status === "IN_PROGRESS" && (
+            <p className="checkpoint-note">上次：{checkpoint}</p>
+          )}
           <div className="task-summary">
             <span>
               <Clock size={13} />{" "}
@@ -178,6 +184,15 @@ export function TaskCard({
               <Play size={14} /> {t.status === "IN_PROGRESS" ? "繼續" : "開始"}
             </button>
           ))}
+        {isActive && (
+          <button
+            className="small"
+            disabled={busy}
+            onClick={() => setFocus(true)}
+          >
+            專注
+          </button>
+        )}
         {!ended && <QuickMove t={t} />}
         {t.status === "COMPLETED" && <NextTask t={t} />}
         {extra}

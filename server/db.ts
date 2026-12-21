@@ -43,6 +43,12 @@ export async function migrate() {
         "utf8",
       ),
     );
+    await c.query(
+      await readFile(
+        new URL("./migrations/007-focus-sessions.sql", import.meta.url),
+        "utf8",
+      ),
+    );
     await c.query("COMMIT");
   } catch (e) {
     await c.query("ROLLBACK");
