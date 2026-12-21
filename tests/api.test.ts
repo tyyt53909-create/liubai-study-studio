@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import pg from "pg";
-import { capacity, isoDay, taskActual } from "../shared/domain.ts";
+import {
+  bucketForSubject,
+  capacity,
+  ENGLISH_ROUTINE_KEY,
+  isoDay,
+  taskActual,
+} from "../shared/domain.ts";
 pg.types.setTypeParser(1082, (v) => v);
 const base = process.env.TEST_URL || "http://localhost:4318";
 const db = new pg.Pool({
@@ -904,6 +910,7 @@ test("v0.3 follow-up and do-again create independent tasks without copying histo
   assert.equal(again.estimated, 45);
   assert.equal(again.remaining, 45);
   assert.equal(again.is_review, false);
+  assert.equal(follow.is_review, false);
   for (const copy of [follow, again]) {
     assert.notEqual(copy.id, t.id);
     assert.equal(copy.status, "TODO");
@@ -1068,4 +1075,193 @@ test("password can be changed and other sessions are revoked", async () => {
   assert.equal(restore.status, 200);
   cookie = "";
   await login();
+});
+
+test("subjects and topics can be renamed, recoloured and only deleted when unused", async () => {
+  await login();
+  const tag = "Cat-" + Date.now();
+  const created = await call("/subjects", "POST", { name: tag }, 201);
+  assert.equal(created.color, "green");
+  assert.equal(created.system_key, null);
+  const renamed = await call("/subjects/" + created.id, "PATCH", {
+    name: tag + " 物理",
+    color: "teal",
+  });
+  assert.equal(renamed.name, tag + " 物理");
+  assert.equal(renamed.color, "teal");
+  await call("/subjects/" + created.id, "PATCH", { color: "neon" }, 400);
+  await call("/subjects/" + created.id, "PATCH", {}, 400);
+  await call("/subjects/" + created.id, "PATCH", { name: "chinese" }, 409);
+  const topic = await call(
+    "/topics",
+    "POST",
+    { subject_id: created.id, name: "Mechanics" },
+    201,
+  );
+  const spare = await call(
+    "/topics",
+    "POST",
+    { subject_id: created.id, name: "Optics" },
+    201,
+  );
+  assert.equal(
+    (await call("/topics/" + topic.id, "PATCH", { name: "力學" })).name,
+    "力學",
+  );
+  await call("/topics/" + topic.id, "PATCH", { name: "optics" }, 409);
+  await call("/topics/" + topic.id, "PATCH", { name: " " }, 400);
+  const used = await call(
+    "/tasks",
+    "POST",
+    { title: tag + " task", subject_id: created.id, topic_id: topic.id },
+    201,
+  );
+  const topicBlocked = await fetch(base + "/api/topics/" + topic.id, {
+    method: "DELETE",
+    headers: { Cookie: cookie },
+  });
+  assert.equal(topicBlocked.status, 409);
+  assert.match((await topicBlocked.json()).error, /1 個任務/);
+  await call("/subjects/" + created.id, "DELETE", undefined, 409);
+  await call("/tasks/" + used.id + "/action", "POST", { action: "cancel" });
+  // Cancelled tasks are still history, so the subject stays.
+  await call("/subjects/" + created.id, "DELETE", undefined, 409);
+  await call("/topics/" + spare.id, "DELETE");
+  const state = await call("/state");
+  assert.ok(!state.topics.some((x: any) => x.id === spare.id));
+  assert.ok(state.topics.some((x: any) => x.id === topic.id));
+
+  const empty = await call("/subjects", "POST", { name: tag + " empty" }, 201);
+  await call("/topics", "POST", { subject_id: empty.id, name: "Unused" }, 201);
+  await call("/subjects/" + empty.id, "DELETE");
+  const after = await call("/state");
+  assert.ok(!after.subjects.some((x: any) => x.id === empty.id));
+  assert.ok(!after.topics.some((x: any) => x.subject_id === empty.id));
+  await call("/subjects/" + crypto.randomUUID(), "DELETE", undefined, 404);
+  await call("/topics/" + crypto.randomUUID(), "PATCH", { name: "x" }, 404);
+});
+
+test("English 120-minute reserve follows the stable subject key after renaming", async () => {
+  await login();
+  await db.query("TRUNCATE tasks,reviews CASCADE");
+  const state = await call("/state");
+  const english = state.subjects.find(
+    (x: any) => x.system_key === ENGLISH_ROUTINE_KEY,
+  );
+  assert.ok(english, "existing English subject is backfilled with system_key");
+  assert.equal(
+    state.subjects.filter((x: any) => x.system_key === ENGLISH_ROUTINE_KEY)
+      .length,
+    1,
+  );
+  const original = { name: english.name, color: english.color };
+  try {
+    await call("/subjects/" + english.id, "DELETE", undefined, 409);
+    await call("/routine", "PUT", {
+      days: state.routine.days.map((d: any) => ({ ...d, english: 120 })),
+    });
+    await call("/subjects/" + english.id, "PATCH", {
+      name: "英文 (DSE)",
+      color: "rose",
+    });
+    // Restart-time migrations must neither resurrect "English" nor move the key.
+    const { readFile } = await import("node:fs/promises");
+    for (const file of [
+      "schema.sql",
+      "migrations/002-foundation.sql",
+      "migrations/003-daily-workflow.sql",
+      "migrations/004-settings-prefs.sql",
+      "migrations/005-catalog.sql",
+    ])
+      await db.query(await readFile("server/" + file, "utf8"));
+    const renamed = await call("/state");
+    assert.ok(!renamed.subjects.some((x: any) => x.name === "English"));
+    const again = renamed.subjects.find((x: any) => x.id === english.id);
+    assert.equal(again.name, "英文 (DSE)");
+    assert.equal(again.system_key, ENGLISH_ROUTINE_KEY);
+    assert.equal(bucketForSubject(renamed.subjects, english.id), "ENGLISH");
+    const chinese = renamed.subjects.find((x: any) => x.name === "Chinese");
+    assert.equal(bucketForSubject(renamed.subjects, chinese.id), "FLEXIBLE");
+    const routine = await call("/routine/start", "POST", {});
+    assert.equal(routine.subject_id, english.id);
+    assert.equal(routine.bucket, "ENGLISH");
+    assert.equal(routine.estimated, 120);
+    const captured = await call(
+      "/tasks",
+      "POST",
+      {
+        title: "renamed English capture",
+        subject_id: english.id,
+        estimated: 30,
+        bucket: bucketForSubject(renamed.subjects, english.id),
+      },
+      201,
+    );
+    assert.equal(captured.bucket, "ENGLISH");
+  } finally {
+    await call("/subjects/" + english.id, "PATCH", original);
+    await call("/routine", "PUT", state.routine);
+  }
+});
+
+test("subtasks can be renamed and deleted only while the task is open", async () => {
+  await login();
+  const t = await call(
+    "/tasks",
+    "POST",
+    { title: "subtask edits", estimated: 20, subtasks: ["甲", "乙", "丙"] },
+    201,
+  );
+  const subs = async () =>
+    (
+      await db.query(
+        "SELECT * FROM subtasks WHERE task_id=$1 ORDER BY position",
+        [t.id],
+      )
+    ).rows;
+  const [a, b] = await subs();
+  await call("/subtasks/" + a.id, "PATCH", { title: "  甲（改）  " });
+  await call("/subtasks/" + a.id, "PATCH", {}, 400);
+  await call("/subtasks/" + a.id, "PATCH", { title: "" }, 400);
+  await call("/subtasks/" + a.id, "PATCH", { completed: true });
+  await call("/subtasks/" + b.id, "DELETE");
+  await call("/subtasks/" + b.id, "DELETE", undefined, 404);
+  const rows = await subs();
+  assert.deepEqual(
+    rows.map((x: any) => [x.title, x.completed]),
+    [
+      ["甲（改）", true],
+      ["丙", false],
+    ],
+  );
+  await call("/tasks/" + t.id, "PATCH", { is_review: false });
+  assert.equal(
+    (await db.query("SELECT is_review FROM tasks WHERE id=$1", [t.id])).rows[0]
+      .is_review,
+    false,
+  );
+  await call("/tasks/" + t.id + "/action", "POST", { action: "cancel" });
+  await call("/subtasks/" + a.id, "PATCH", { title: "late" }, 400);
+  await call("/subtasks/" + rows[1].id, "DELETE", undefined, 400);
+});
+
+test("follow-up copies keep the original review flag", async () => {
+  await login();
+  for (const is_review of [true, false]) {
+    const t = await call(
+      "/tasks",
+      "POST",
+      { title: "follow-up review " + is_review, estimated: 10, is_review },
+      201,
+    );
+    await call(`/tasks/${t.id}/action`, "POST", { action: "start" });
+    await call(`/tasks/${t.id}/action`, "POST", { action: "complete" });
+    const follow = await call(
+      `/tasks/${t.id}/copy`,
+      "POST",
+      { mode: "follow-up", title: "next " + is_review },
+      201,
+    );
+    assert.equal(follow.is_review, is_review);
+  }
 });
