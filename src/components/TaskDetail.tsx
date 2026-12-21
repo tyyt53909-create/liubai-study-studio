@@ -12,6 +12,7 @@ import { api } from "../lib/api";
 import { useUI } from "../lib/context";
 import { t as i18n } from "../lib/i18n";
 import { localDateTime } from "../lib/time";
+import { ExamLinks } from "./Exams";
 import { Timeline } from "./History";
 import { QuickMove, NextTask } from "./Workflow";
 export function Detail({ t }: { t: Task }) {
@@ -535,6 +536,7 @@ export function Detail({ t }: { t: Task }) {
         </>
       )}
       {ended && t.note && <p>{t.note}</p>}
+      <ExamLinks t={t} />
       <Timeline task={t} />
     </section>
   );

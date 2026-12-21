@@ -9,7 +9,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Task } from "../../shared/domain";
 import { addDays, fmtMin, taskActual, taskRemaining } from "../../shared/domain";
 import { t as i18n } from "../lib/i18n";
@@ -21,9 +21,11 @@ import { useUI } from "../lib/context";
 export function TaskCard({
   t,
   showAdd = false,
+  extra,
 }: {
   t: Task;
   showAdd?: boolean;
+  extra?: ReactNode;
 }) {
   const {
     s,
@@ -165,6 +167,7 @@ export function TaskCard({
           ))}
         {!ended && <QuickMove t={t} />}
         {t.status === "COMPLETED" && <NextTask t={t} />}
+        {extra}
       </div>
     </article>
   );
