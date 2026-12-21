@@ -62,6 +62,10 @@ function App() {
   const offset = useRef(0),
     fetchVersion = useRef(0);
   const [notice, setNotice] = useState("");
+  const [online, setOnline] = useState(true),
+    [busyNote, setBusyNote] = useState(""),
+    [showBusy, setShowBusy] = useState(false);
+  const busyRef = useRef(false);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const addTaskButton = useRef<HTMLButtonElement>(null);
@@ -124,7 +128,11 @@ function App() {
       setNotice("找不到該任務，可能已不存在。");
     }
     setS(data);
+    setOnline(true);
     setNow(Date.now() + offset.current);
+  }
+  function poll() {
+    refresh().catch(() => setOnline(false));
   }
   useEffect(() => {
     if (selected || capture) window.scrollTo({ top: 0, behavior: "instant" });
@@ -133,10 +141,15 @@ function App() {
     if (!authenticated) return;
     refresh().catch((e) => setError(e.message));
     const tick = setInterval(() => setNow(Date.now() + offset.current), 1000);
-    const poll = setInterval(() => refresh().catch(() => {}), 15000);
+    const timer = setInterval(poll, 15000);
+    const wentOffline = () => setOnline(false);
+    window.addEventListener("online", poll);
+    window.addEventListener("offline", wentOffline);
     return () => {
       clearInterval(tick);
-      clearInterval(poll);
+      clearInterval(timer);
+      window.removeEventListener("online", poll);
+      window.removeEventListener("offline", wentOffline);
     };
   }, [authenticated]);
   useEffect(() => {
@@ -170,8 +183,26 @@ function App() {
     navigator.serviceWorker?.addEventListener("message", open);
     return () => navigator.serviceWorker?.removeEventListener("message", open);
   }, []);
+  useEffect(() => {
+    if (!busy) {
+      setShowBusy(false);
+      setBusyNote("");
+      return;
+    }
+    // Only surface the indicator for slow operations so quick saves stay quiet.
+    const timer = setTimeout(() => setShowBusy(true), 400);
+    return () => clearTimeout(timer);
+  }, [busy]);
   async function run(fn: () => Promise<unknown>, after?: () => void) {
-    if (busy) return;
+    if (busyRef.current) {
+      setBusyNote(
+        s?.locale === "en"
+          ? "Still saving the previous action…"
+          : "上一個操作仍在處理，請稍候…",
+      );
+      return;
+    }
+    busyRef.current = true;
     setBusy(true);
     setError("");
     try {
@@ -179,8 +210,11 @@ function App() {
       await refresh();
       after?.();
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      if (e instanceof TypeError) setOnline(false);
+      setError(message);
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -296,7 +330,10 @@ function App() {
         setNotice,
       }}
     >
-      <div className={"app-shell" + (activeTask ? " has-active-bar" : "")}>
+      <div
+        className={"app-shell" + (activeTask ? " has-active-bar" : "")}
+        aria-busy={busy}
+      >
         <aside className="sidebar">
           <div className="brand">
             <span className="brand-mark" aria-hidden="true">
@@ -323,7 +360,13 @@ function App() {
             ))}
           </nav>
           <div className="sidebar-footer">
-            <span className="connection-dot" /> {dict.personalSpace}
+            <span className="connection-status" role="status">
+              <span
+                className={"connection-dot" + (online ? "" : " offline")}
+                aria-hidden="true"
+              />
+              {online ? dict.personalSpace : dict.offline}
+            </span>
             <p>{dict.brandFooter}</p>
             <button
               className="text-button"
@@ -376,6 +419,16 @@ function App() {
               <span>{dict.addTask}</span>
             </button>
           </header>
+          {!online && (
+            <div className="offline-banner" role="status">
+              {dict.offline}
+            </div>
+          )}
+          {(busyNote || showBusy) && (
+            <div className="busy-pill" role="status" aria-live="polite">
+              {busyNote || dict.saving}
+            </div>
+          )}
           {error && (
             <div className="error" role="alert">
               {error}

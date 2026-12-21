@@ -5,6 +5,9 @@
   --blue: oklch(0.53 0.12 250);
   --ochre: oklch(0.56 0.12 75);
   --purple: oklch(0.51 0.1 310);
+  --teal: oklch(0.52 0.08 200);
+  --rose: oklch(0.55 0.1 10);
+  --slate: oklch(0.5 0.03 250);
   --bg: oklch(1 0 0);
   --surface: oklch(0.975 0 0);
   --sidebar: oklch(1 0 0);
@@ -994,7 +997,7 @@ details[open] > summary svg:last-child {
 .topic-list strong {
   font-weight: 550;
 }
-.topic-list span {
+.topic-meta > span:first-child {
   color: var(--muted);
   font-size: 0.8rem;
 }
@@ -1632,8 +1635,8 @@ details[open] > summary svg:last-child {
     flex-wrap: wrap;
     gap: 5px;
   }
-  .topic-list span {
-    width: 100%;
+  .topic-list > div > strong {
+    flex: 1;
   }
   .tabs {
     gap: 5px;
@@ -1780,6 +1783,217 @@ details[open] > summary svg:last-child {
   }
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.subject-dot.teal,
+.swatch.teal .swatch-dot {
+  background: var(--teal);
+}
+.subject-dot.rose,
+.swatch.rose .swatch-dot {
+  background: var(--rose);
+}
+.subject-dot.slate,
+.swatch.slate .swatch-dot {
+  background: var(--slate);
+}
+.swatch.green .swatch-dot {
+  background: var(--green);
+}
+.swatch.blue .swatch-dot {
+  background: var(--blue);
+}
+.swatch.purple .swatch-dot {
+  background: var(--purple);
+}
+.swatch.ochre .swatch-dot {
+  background: var(--ochre);
+}
+.subject-dot.inline {
+  margin: 0;
+  width: 7px;
+  height: 7px;
+}
+.subject-symbol.green { color: var(--green); }
+.subject-symbol.teal { color: var(--teal); }
+.subject-symbol.blue { color: var(--blue); }
+.subject-symbol.purple { color: var(--purple); }
+.subject-symbol.rose { color: var(--rose); }
+.subject-symbol.ochre { color: var(--ochre); }
+.subject-symbol.slate { color: var(--slate); }
+.subject-edit-toggle {
+  margin-left: auto;
+}
+.subject-edit {
+  max-width: 520px;
+  padding: 18px;
+  margin: 0 0 22px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.subject-edit .form-footer .spacer {
+  flex: 1;
+}
+.color-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  margin: 14px 0 4px;
+  min-width: 0;
+}
+.color-picker legend {
+  font-size: 0.83rem;
+  margin-bottom: 7px;
+  padding: 0;
+}
+.swatch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.swatch-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+.swatch:has(input:checked) {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--ink);
+}
+.swatch:has(input:focus-visible) {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+.topic-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.row-actions .icon-button {
+  width: 36px;
+  min-height: 36px;
+  padding: 6px;
+  color: var(--muted);
+}
+.row-actions .icon-button:hover {
+  color: var(--ink);
+}
+.topic-list > div {
+  align-items: center;
+}
+.topic-list > .topic-edit,
+.subtask-row.editing {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+}
+.subtask-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.subtask-row .check-label {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0 !important;
+}
+.confirm-delete {
+  color: var(--danger);
+  border-color: oklch(0.8 0.08 30);
+  white-space: nowrap;
+}
+.connection-dot.offline {
+  background: var(--danger);
+}
+.connection-status {
+  display: flex;
+  align-items: center;
+}
+.offline-banner {
+  display: none;
+}
+.busy-pill {
+  position: fixed;
+  top: 14px;
+  right: 18px;
+  z-index: 40;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+.install-steps {
+  margin: 8px 0 0;
+  padding-left: 1.2em;
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.7;
+}
+@media (max-width: 760px) {
+  .offline-banner {
+    display: block;
+    position: sticky;
+    top: 8px;
+    z-index: 25;
+    margin: 0 0 14px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--danger);
+    font-size: 0.82rem;
+  }
+  .row-actions .icon-button,
+  .swatch,
+  .subject-edit .form-footer button,
+  .subtask-row.editing button,
+  .topic-edit button,
+  .confirm-delete {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .swatch {
+    width: 44px;
+    height: 44px;
+  }
+  .busy-pill {
+    top: auto;
+    bottom: 140px;
+    right: 50%;
+    transform: translateX(50%);
 /* Brand mark stays quiet: outline mark, no tagline on narrow screens. */
 .sidebar .brand {
   margin-bottom: 0;

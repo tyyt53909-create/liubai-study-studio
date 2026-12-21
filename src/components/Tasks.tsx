@@ -13,6 +13,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Task } from "../../shared/domain";
 import {
   addDays,
+  bucketForSubject,
   fmtMin,
   isOverdue,
   taskActual,
@@ -289,10 +290,7 @@ export function Capture({ onSaved }: { onSaved: (onDate: string | null) => void 
                 estimated: duration ? Number(duration) : null,
                 note: notes,
                 is_review: review,
-                bucket:
-                  s!.subjects.find((x) => x.id === subject)?.name === "English"
-                    ? "ENGLISH"
-                    : "FLEXIBLE",
+                bucket: bucketForSubject(s!.subjects, subject),
                 subtasks: subs
                   .split("\n")
                   .map((x) => x.trim())

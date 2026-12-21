@@ -229,7 +229,7 @@ app.post("/api/tasks/:id/copy", async (req, res) => {
           original.subject_id,
           original.topic_id,
           again ? original.estimated : null,
-          again ? original.is_review : true,
+          original.is_review,
           original.bucket,
         ],
       )
