@@ -2169,6 +2169,138 @@ details[open] > summary svg:last-child {
 @media (max-width: 1150px) {
   .exam-add { grid-template-columns: 1fr; }
 }
+.checkpoint-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+.focus-mode {
+  min-height: 100dvh;
+  background: var(--bg);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  padding: 28px 24px 40px;
+}
+.focus-mode:focus {
+  outline: none;
+}
+.focus-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.focus-body {
+  width: min(100%, 560px);
+  margin: 8vh auto 0;
+  text-align: center;
+}
+.focus-subject {
+  color: var(--muted);
+  font-size: 0.9rem;
+  margin-bottom: 10px;
+}
+.focus-body h1 {
+  font-size: 1.7rem;
+  margin-bottom: 18px;
+}
+.focus-timer {
+  font-size: 3rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  font-weight: 500;
+  line-height: 1.1;
+}
+.focus-subs {
+  text-align: left;
+  margin: 22px 0 8px;
+}
+.focus-note {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+  margin: 22px 0 0;
+  font-size: 0.83rem;
+}
+.focus-note input,
+.focus-error {
+  min-height: 44px;
+}
+.focus-error {
+  margin: 16px 16px 0;
+}
+.focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 22px;
+}
+.focus-actions button,
+.focus-top .text-button,
+.focus-subs .check-label {
+  min-height: 44px;
+}
+.session-log,
+.manual-session {
+  margin-top: 8px;
+}
+.session-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.session-row.editing {
+  flex-wrap: wrap;
+  align-items: end;
+}
+.session-row.editing label {
+  flex: 1;
+  min-width: 120px;
+  margin-bottom: 0;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .focus-note input,
+  .editor.task-detail input:not([type="checkbox"]),
+  .session-log input,
+  .session-log summary,
+  .session-log button,
+  .manual-session button,
+  .session-row.editing button,
+  .session-row .icon-button {
+    min-height: 44px;
+  }
+  .session-log summary,
+  .session-row .icon-button {
+    min-width: 44px;
+  }
+}
+@media (max-width: 760px) {
+  .focus-mode {
+    padding: 18px 16px 28px;
+  }
+  .focus-body {
+    margin-top: 4vh;
+  }
+  .focus-body h1 {
+    font-size: 1.35rem;
+  }
+  .focus-timer {
+    font-size: 2.4rem;
+  }
+  .focus-actions button,
+  .session-row .icon-button,
+  .manual-session button,
+  .session-row.editing button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
 @media (max-width: 760px) {
   .exam-card { padding: 13px 13px; gap: 10px; }
   .exam-page .exam-copy .task-title { margin: 2px 0; }

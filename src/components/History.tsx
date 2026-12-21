@@ -25,6 +25,9 @@ type TaskEvent = {
   subject_id: string;
   before_plan: Plan | null;
   after_plan: Plan | null;
+  session_note?: string | null;
+  session_source?: string | null;
+  session_minutes?: number;
 };
 const planText = (p: Plan, locale: "zh-Hant" | "en") => {
   const level = i18n(locale).level[p.level];
@@ -52,6 +55,17 @@ function EventRow({ event, open }: { event: TaskEvent; open?: () => void }) {
             {planText(event.before_plan, locale)} →{" "}
             {planText(event.after_plan, locale)}
           </p>
+        )}
+        {event.session_source === "MANUAL" && event.kind === "SESSION_STOPPED" && (
+          <p className="muted">
+            手動補錄
+            {event.session_minutes
+              ? " · " + Math.round(event.session_minutes * 10) / 10 + " 分鐘"
+              : ""}
+          </p>
+        )}
+        {event.session_note && (
+          <p className="checkpoint-note">續讀備註：{event.session_note}</p>
         )}
       </div>
     </article>

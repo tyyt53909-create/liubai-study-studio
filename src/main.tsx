@@ -24,6 +24,7 @@ import {
   weekStart,
 } from "../shared/domain";
 import { ExamsPage } from "./components/Exams";
+import { FocusMode } from "./components/FocusMode";
 import { HistoryPage } from "./components/History";
 import { Login } from "./components/Login";
 import { PlanningPage } from "./components/Planning";
@@ -35,6 +36,7 @@ import { TodayPage } from "./components/Today";
 import { api } from "./lib/api";
 import { UIContext } from "./lib/context";
 import { startNotifications } from "./lib/notifications";
+import { sessionElapsed } from "./lib/session";
 import { timeText } from "./lib/time";
 import { dateLocale, t } from "./lib/i18n";
 import "./style.css";
@@ -62,7 +64,8 @@ function App() {
     [filter, setFilter] = useState("open"),
     [search, setSearch] = useState(""),
     [historyFilter, setHistoryFilter] = useState("all"),
-    [examId, setExamId] = useState<string | null>(null);
+    [examId, setExamId] = useState<string | null>(null),
+    [focus, setFocus] = useState(false);
   const offset = useRef(0),
     fetchVersion = useRef(0);
   const [notice, setNotice] = useState("");
@@ -74,7 +77,27 @@ function App() {
   selectedRef.current = selected;
   const addTaskButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!selected && !capture) return;
+    if (!focus) return;
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
+      if (e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const field = target?.closest<HTMLInputElement | HTMLTextAreaElement>(
+        "input:not([type=checkbox]):not([type=radio]), textarea",
+      );
+      if (field && field.value) {
+        e.preventDefault();
+        field.blur();
+        return;
+      }
+      e.preventDefault();
+      setFocus(false);
+    };
+    window.addEventListener("keydown", leave);
+    return () => window.removeEventListener("keydown", leave);
+  }, [focus]);
+  useEffect(() => {
+    if (focus || (!selected && !capture)) return;
     const dismiss = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
       if (e.defaultPrevented) return;
@@ -113,7 +136,7 @@ function App() {
     };
     window.addEventListener("keydown", dismiss);
     return () => window.removeEventListener("keydown", dismiss);
-  }, [selected, capture]);
+  }, [selected, capture, focus]);
   async function refresh() {
     const version = ++fetchVersion.current;
     const data = await api(
@@ -217,6 +240,7 @@ function App() {
       const message = (e as Error).message;
       if (e instanceof TypeError) setOnline(false);
       setError(message);
+      window.scrollTo({ top: 0, behavior: "instant" });
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -337,8 +361,23 @@ function App() {
           go("exams");
           setExamId(id);
         },
+        focus,
+        setFocus,
       }}
     >
+      {focus && activeTask ? (
+        <>
+          {error && (
+            <div className="error focus-error" role="alert">
+              {error}
+              <button aria-label="關閉錯誤" onClick={() => setError("")}>
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          <FocusMode />
+        </>
+      ) : (
       <div
         className={"app-shell" + (activeTask ? " has-active-bar" : "")}
         aria-busy={busy}
@@ -506,21 +545,13 @@ function App() {
                 </small>
               </span>
             </button>
-            <strong>
-              {timeText(
-                (active?.elapsed_closed ?? 0) +
-                  s.intervals
-                    .filter((i) => i.session_id === active!.id)
-                    .reduce(
-                      (n, i) =>
-                        n +
-                        (new Date(i.end_at ?? now).getTime() -
-                          new Date(i.start_at).getTime()) /
-                          1000,
-                      0,
-                    ),
-              )}
-            </strong>
+            <strong>{timeText(sessionElapsed(s, active, now))}</strong>
+            <button
+              disabled={busy}
+              onClick={() => setFocus(true)}
+            >
+              專注
+            </button>
             <button
               disabled={busy}
               aria-label={
@@ -572,6 +603,7 @@ function App() {
           </div>
         )}
       </div>
+      )}
     </UIContext.Provider>
   );
 }

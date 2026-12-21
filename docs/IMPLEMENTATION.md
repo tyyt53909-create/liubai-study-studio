@@ -13,6 +13,12 @@
 - Archive search 用參數化的字面子字串比較，先在所有已結束 Task 中篩選，再 LIMIT/OFFSET；搜尋改變重設前端分頁，不把 %／_ 當 wildcard。
 - Workflow.tsx 僅封裝共用改期／下一步操作，沿用既有前後端模組與框架；未導入 Migration framework、CI、Exam 或 AI。
 
+## 專注、續讀備註與手動時段
+
+- `007-focus-sessions.sql`：`sessions.note`（最長 200 字）與 `sessions.source`（`TIMER`｜`MANUAL`）。手動補錄直接寫入已結束 Session 與對應 Interval，因此實際分鐘、今日容量、考試已投入時間與上次學習一覽都沿用既有 Interval／Review 計算。刪除時段會一併移除 Interval 與該 Session 的 Review，並把未完成且已估時任務的剩餘估時加回；Task Event 保持不可變，已刪時段的舊 `session_id` 仍留在事件上。
+- 暫停／停止／完成可附帶可選 `note`；進行中也可 `PATCH /api/sessions/:id` 只改備註。`POST /api/tasks/:id/sessions` 接受分鐘，或日期＋開始時間＋分鐘。已結束時段可改分鐘／備註或刪除；進行中時段不能改時長或刪除。只改分鐘時保留結束時間，把開始時間往前或往後移，避免剛補錄的時段一延長就被當成未來。手動補錄的停止事件時間取該時段結束時間。
+- `/api/state` 以 `checkpoints` 帶出各任務最近一則非空續讀備註，不把歷史 Session 塞進週期快照。任務詳情按需讀取 `/api/tasks/:id/sessions`。
+
 ## 考試準備（Exam）
 
 - `006-exams.sql`：`exams`（title、可空 exam_date／subject_id／note、status active｜archived、created_at／updated_at）與 `exam_tasks`（PK `(exam_id,task_id)`，兩邊 ON DELETE CASCADE）。全部 `IF NOT EXISTS`／`CREATE OR REPLACE`，與其他 migration 同一交易重複執行。任務資料不複製；同一任務可屬多個考試。

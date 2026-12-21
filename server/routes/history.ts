@@ -27,7 +27,10 @@ app.get("/api/history/tasks", async (req, res) => {
     [from, to] = bounds(q.period);
   const rows = (
     await pool.query(
-      `SELECT e.*,t.title,t.subject_id,t.status,t.completed_at,t.cancelled_at FROM task_events e JOIN tasks t ON t.id=e.task_id WHERE ($1::uuid IS NULL OR t.subject_id=$1) AND ($2::uuid IS NULL OR t.id=$2) AND ($3::timestamptz IS NULL OR e.occurred_at>=$3) AND ($4::timestamptz IS NULL OR e.occurred_at<$4) AND ($7::text='' OR strpos(lower(t.title),lower($7))>0) ORDER BY e.occurred_at DESC,e.id DESC LIMIT $5 OFFSET $6`,
+      `SELECT e.*,t.title,t.subject_id,t.status,t.completed_at,t.cancelled_at,s.note AS session_note,s.source AS session_source,
+        COALESCE((SELECT SUM(EXTRACT(EPOCH FROM(i.end_at-i.start_at)))/60 FROM intervals i WHERE i.session_id=e.session_id AND i.end_at IS NOT NULL),0)::float8 AS session_minutes
+       FROM task_events e JOIN tasks t ON t.id=e.task_id LEFT JOIN sessions s ON s.id=e.session_id
+       WHERE ($1::uuid IS NULL OR t.subject_id=$1) AND ($2::uuid IS NULL OR t.id=$2) AND ($3::timestamptz IS NULL OR e.occurred_at>=$3) AND ($4::timestamptz IS NULL OR e.occurred_at<$4) AND ($7::text='' OR strpos(lower(t.title),lower($7))>0) ORDER BY e.occurred_at DESC,e.id DESC LIMIT $5 OFFSET $6`,
       [
         q.subject || null,
         q.task || null,
