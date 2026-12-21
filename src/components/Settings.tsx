@@ -1,5 +1,13 @@
-import { Bell, CalendarClock, Copy, KeyRound, Languages, LogOut } from "lucide-react";
-import { useState } from "react";
+import {
+  Bell,
+  CalendarClock,
+  Copy,
+  KeyRound,
+  Languages,
+  LogOut,
+  Smartphone,
+} from "lucide-react";
+import { useEffect, useState } from "react";
 import type { Reminder, Routine, Task } from "../../shared/domain";
 import type { Locale } from "../lib/i18n";
 import { t } from "../lib/i18n";
@@ -49,15 +57,16 @@ export function RoutineSettings() {
   const permission =
     typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 
-  const upcoming = s.reminders
+  const pending = s.reminders
     .filter((r) => r.status !== "delivered")
     .map((r) => ({
       reminder: r,
       task: s.tasks.find((t) => t.id === r.task_id),
     }))
     .filter((x): x is { reminder: Reminder; task: Task } => Boolean(x.task))
-    .sort((a, b) => a.reminder.due_at.localeCompare(b.reminder.due_at))
-    .slice(0, 8);
+    .sort((a, b) => a.reminder.due_at.localeCompare(b.reminder.due_at));
+  const upcoming = pending.slice(0, 8);
+  const install = useInstallHint();
 
   const presets = [
     { key: "weekday", label: st.presetWeekday, days: PRESET_DAYS.weekday },
@@ -255,6 +264,9 @@ export function RoutineSettings() {
                 </span>
               </button>
             ))}
+            {pending.length > upcoming.length && (
+              <p className="hint">{st.moreReminders(pending.length - upcoming.length)}</p>
+            )}
           </div>
         ) : (
           <p className="empty-text">{st.noReminders}</p>
@@ -285,7 +297,7 @@ export function RoutineSettings() {
           </div>
           <div>
             <span>{st.pendingCount}</span>
-            <strong>{upcoming.length}</strong>
+            <strong>{pending.length}</strong>
           </div>
         </div>
         <div className="settings-actions">
@@ -297,6 +309,30 @@ export function RoutineSettings() {
           </button>
         </div>
       </section>
+
+      {install.show && (
+        <section className="settings-section install-hint">
+          <h2>
+            <Smartphone size={18} /> {st.installTitle}
+          </h2>
+          <p>{st.installHelp}</p>
+          {install.prompt ? (
+            <div className="settings-actions">
+              <button type="button" onClick={install.prompt}>
+                {st.installButton}
+              </button>
+            </div>
+          ) : install.ios ? (
+            <ol className="install-steps">
+              {st.installIos.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          ) : (
+            <p className="hint">{st.installOther}</p>
+          )}
+        </section>
+      )}
 
       <section className="settings-section">
         <h2>
@@ -413,4 +449,34 @@ export function RoutineSettings() {
       </section>
     </>
   );
+}
+
+type InstallPromptEvent = Event & { prompt: () => Promise<void> };
+
+function useInstallHint() {
+  const standalone =
+    window.matchMedia?.("(display-mode: standalone)").matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const ios =
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const [deferred, setDeferred] = useState<InstallPromptEvent | null>(null);
+  useEffect(() => {
+    const capture = (e: Event) => {
+      e.preventDefault();
+      setDeferred(e as InstallPromptEvent);
+    };
+    window.addEventListener("beforeinstallprompt", capture);
+    return () => window.removeEventListener("beforeinstallprompt", capture);
+  }, []);
+  return {
+    show: !standalone,
+    ios,
+    prompt: deferred
+      ? () => {
+          void deferred.prompt();
+          setDeferred(null);
+        }
+      : null,
+  };
 }

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import type { PoolClient } from "pg";
 import { z } from "zod";
+import { ENGLISH_ROUTINE_KEY } from "../../shared/domain.ts";
 import { pool, tx } from "../db.ts";
 import { date, id, Problem, taskInput, title } from "../services/common.ts";
 import { examDetail, examSummaries } from "../services/exams.ts";
@@ -104,10 +105,15 @@ app.post("/api/exams/:id/tasks", async (req, res) => {
       taskId = b.task_id;
     } else {
       if (b.topic_id && !b.subject_id) throw new Problem("請先選擇 Topic 所屬科目");
+      const english = b.subject_id
+        ? (
+            await c.query("SELECT system_key FROM subjects WHERE id=$1", [b.subject_id])
+          ).rows[0]?.system_key === ENGLISH_ROUTINE_KEY
+        : false;
       taskId = (
         await c.query(
           "INSERT INTO tasks(title,subject_id,topic_id,estimated,remaining,note,is_review,bucket) VALUES($1,$2,$3,$4,COALESCE($4::double precision,0),$5,$6,$7) RETURNING id",
-          [b.title, b.subject_id, b.topic_id, b.estimated, b.note, b.is_review, b.bucket],
+          [b.title, b.subject_id, b.topic_id, b.estimated, b.note, b.is_review, english ? "ENGLISH" : "FLEXIBLE"],
         )
       ).rows[0].id;
       await c.query("INSERT INTO plans(task_id,level) VALUES($1,'UNSCHEDULED')", [taskId]);

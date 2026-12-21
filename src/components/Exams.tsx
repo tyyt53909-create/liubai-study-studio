@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, ChevronDown, GraduationCap, Plus, X } from "luci
 import { useEffect, useState } from "react";
 import type { Exam, ExamDetail, Snapshot, Task } from "../../shared/domain";
 import {
+  bucketForSubject,
   dayStart,
   fmtMin,
   intervalSeconds,
@@ -633,10 +634,7 @@ function CaptureForExam({ exam }: { exam: Exam }) {
                 title: name,
                 subject_id: subject || null,
                 estimated: estimate ? Number(estimate) : null,
-                bucket:
-                  s.subjects.find((x) => x.id === subject)?.name === "English"
-                    ? "ENGLISH"
-                    : "FLEXIBLE",
+                bucket: bucketForSubject(s.subjects, subject),
               }),
             () => {
               setTitle("");

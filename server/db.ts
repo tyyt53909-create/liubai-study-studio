@@ -32,7 +32,16 @@ export async function migrate() {
       ),
     );
     await c.query(
-      await readFile(new URL("./migrations/005-exams.sql", import.meta.url), "utf8"),
+      await readFile(
+        new URL("./migrations/005-catalog.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await c.query(
+      await readFile(
+        new URL("./migrations/006-exams.sql", import.meta.url),
+        "utf8",
+      ),
     );
     await c.query("COMMIT");
   } catch (e) {

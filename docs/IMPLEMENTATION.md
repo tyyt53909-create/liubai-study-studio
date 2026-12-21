@@ -15,7 +15,7 @@
 
 ## 考試準備（Exam）
 
-- `005-exams.sql`：`exams`（title、可空 exam_date／subject_id／note、status active｜archived、created_at／updated_at）與 `exam_tasks`（PK `(exam_id,task_id)`，兩邊 ON DELETE CASCADE）。全部 `IF NOT EXISTS`／`CREATE OR REPLACE`，與其他 migration 同一交易重複執行。任務資料不複製；同一任務可屬多個考試。
+- `006-exams.sql`：`exams`（title、可空 exam_date／subject_id／note、status active｜archived、created_at／updated_at）與 `exam_tasks`（PK `(exam_id,task_id)`，兩邊 ON DELETE CASCADE）。全部 `IF NOT EXISTS`／`CREATE OR REPLACE`，與其他 migration 同一交易重複執行。任務資料不複製；同一任務可屬多個考試。
 - `/api/state` 新增 `exams` 摘要（task_ids、未取消任務數、完成數、已結束區間的實際分鐘）；前端以快照中的 live interval 補上正在計時的部分，剩餘估時由快照中的未完成任務計算。
 - `GET /api/exams/:id` 按需載入所有關聯任務（含已完成／已取消，快照不帶）、各任務實際分鐘及上次學習一覽。上次學習取 Review 時間與該科目／Topic 任務計時區間的最晚者，不推斷掌握度。
 - `POST /api/exams/:id/tasks` 接受 `{task_id}` 連結既有任務（重複連結回 200、不重複），或接受 Quick Capture 欄位，在同一交易建立 UNSCHEDULED 任務並連結；`DELETE` 只移除關聯。

@@ -5,6 +5,28 @@ export interface Subject {
   id: string;
   name: string;
   color: string;
+  system_key: string | null;
+}
+export const ENGLISH_ROUTINE_KEY = "english";
+export const SUBJECT_COLORS = [
+  "green",
+  "teal",
+  "blue",
+  "purple",
+  "rose",
+  "ochre",
+  "slate",
+] as const;
+export type SubjectColor = (typeof SUBJECT_COLORS)[number];
+// The English 120-minute reserve follows the subject's stable key, never its display name.
+export function bucketForSubject(
+  subjects: Subject[],
+  subjectId: string | null | undefined,
+): Bucket {
+  return subjects.find((x) => x.id === subjectId)?.system_key ===
+    ENGLISH_ROUTINE_KEY
+    ? "ENGLISH"
+    : "FLEXIBLE";
 }
 export interface Topic {
   id: string;
