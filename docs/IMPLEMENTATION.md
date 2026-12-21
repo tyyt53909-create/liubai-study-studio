@@ -20,6 +20,12 @@
 - `GET /api/exams/:id` 按需載入所有關聯任務（含已完成／已取消，快照不帶）、各任務實際分鐘及上次學習一覽。上次學習取 Review 時間與該科目／Topic 任務計時區間的最晚者，不推斷掌握度。
 - `POST /api/exams/:id/tasks` 接受 `{task_id}` 連結既有任務（重複連結回 200、不重複），或接受 Quick Capture 欄位，在同一交易建立 UNSCHEDULED 任務並連結；`DELETE` 只移除關聯。
 
+## 複習工作區（Review cycle）
+
+- `008-review-cycle.sql`：為未完成複習任務與學習區間加上可重跑索引。不新增自動間隔、連續日數或掌握度欄位。
+- `GET /api/reviews/workspace` 按需列出到期／今天、即將到來、未安排的複習任務，以及「耐未溫過嘅課題」。上次時間取 Review 與該科目／Topic 實際學習區間的最晚者，從未留下紀錄的課題排在最前。
+- `POST /api/reviews/schedule` 由使用者選擇日期後建立 `is_review: true` 的後續任務，保留原科目與 Topic；時間桶依 `subjects.system_key` 判斷英文，不看顯示名稱。可選提醒，預設不提醒。
+
 ## 架構與資料
 
 維持React/Vite、Express、PostgreSQL模組化單體。前端按Today、Tasks、TaskDetail、Planning、Subjects、History/Reviews、Settings/Login拆分；共用API、時間、通知與UI context在 `src/lib`。後端按功能拆分路由及服務，bootstrap不再承擔全部功能。

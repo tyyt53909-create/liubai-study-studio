@@ -9,6 +9,7 @@ import {
   isoDay,
   latestReviews,
   overdueTasks,
+  staleFirst,
   taskActual,
   taskRemaining,
   weekStart,
@@ -172,6 +173,25 @@ test("G: subject latest is Sep5 while Writing remains Sep1", () => {
   assert.equal(
     latestReviews(s.reviews, "Chinese", "Classical Chinese")?.id,
     "2",
+  );
+});
+test("least-recently-reviewed order puts never-studied topics first", () => {
+  const rows = [
+    {
+      last_at: "2026-09-05T10:00:00.000Z",
+      subject_name: "Chinese",
+      topic_name: "Writing",
+    },
+    { last_at: null, subject_name: "Biology", topic_name: "Cells" },
+    {
+      last_at: "2026-09-01T10:00:00.000Z",
+      subject_name: "Chinese",
+      topic_name: "Classical Chinese",
+    },
+  ];
+  assert.deepEqual(
+    [...rows].sort(staleFirst).map((r) => r.topic_name),
+    ["Cells", "Classical Chinese", "Writing"],
   );
 });
 test("finish estimate anchors to start/now, respects fixed time and detects conflicts", () => {

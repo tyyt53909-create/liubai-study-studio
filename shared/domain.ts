@@ -329,6 +329,38 @@ export function finishEstimate(s: Snapshot, day: string, now: number) {
   }
   return { at: new Date(cursor + flexible).toISOString(), collisions };
 }
+export interface ReviewTaskRow extends Task {
+  plan: Plan;
+  reminder_due_at: string | null;
+}
+export interface StaleReviewItem {
+  subject_id: string;
+  topic_id: string | null;
+  last_at: string | null;
+  last_review_at: string | null;
+  last_session_at: string | null;
+  open_review_task_id: string | null;
+}
+export interface ReviewWorkspace {
+  due: ReviewTaskRow[];
+  upcoming: ReviewTaskRow[];
+  unscheduled: ReviewTaskRow[];
+  stale: StaleReviewItem[];
+}
+export function staleFirst(
+  a: { last_at: string | null; subject_name?: string; topic_name?: string },
+  b: { last_at: string | null; subject_name?: string; topic_name?: string },
+) {
+  if (a.last_at !== b.last_at) {
+    if (!a.last_at) return -1;
+    if (!b.last_at) return 1;
+    return a.last_at.localeCompare(b.last_at);
+  }
+  return (
+    (a.subject_name ?? "").localeCompare(b.subject_name ?? "", "zh-Hant") ||
+    (a.topic_name ?? "").localeCompare(b.topic_name ?? "", "zh-Hant")
+  );
+}
 export function latestReviews(
   reviews: Review[],
   subjectId: string,
