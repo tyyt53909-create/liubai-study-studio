@@ -73,6 +73,7 @@ try {
       "--test-concurrency=1",
       "tests/domain.test.ts",
       "tests/origin.test.ts",
+      "tests/shortcuts.test.ts",
       "tests/api.test.ts",
     ],
     {

@@ -1,5 +1,42 @@
+const SHELL='study-shell-v1';
 self.addEventListener('install',()=>self.skipWaiting());
-self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));
+self.addEventListener('activate',e=>e.waitUntil((async()=>{
+ const keys=await caches.keys();
+ await Promise.all(keys.filter(k=>k!==SHELL).map(k=>caches.delete(k)));
+ await self.clients.claim();
+})()));
+self.addEventListener('fetch',event=>{
+ const req=event.request;
+ if(req.method!=='GET')return;
+ const url=new URL(req.url);
+ if(url.origin!==self.location.origin||url.pathname.startsWith('/api/'))return;
+ if(req.mode==='navigate'){
+  event.respondWith((async()=>{
+   try{
+    const res=await fetch(req);
+    const cache=await caches.open(SHELL);
+    await cache.put('/',res.clone());
+    return res;
+   }catch{
+    const cached=await caches.match('/');
+    if(cached)return cached;
+    return new Response('目前處於離線狀態，仍可查看已載入嘅內容；恢復連線後會自動同步。',{status:503,headers:{'Content-Type':'text/plain; charset=utf-8'}});
+   }
+  })());
+  return;
+ }
+ event.respondWith((async()=>{
+  const cache=await caches.open(SHELL);
+  const cached=await cache.match(req);
+  try{
+   const res=await fetch(req);
+   if(res.ok)await cache.put(req,res.clone());
+   return res;
+  }catch{
+   return cached||new Response('',{status:504});
+  }
+ })());
+});
 let serial=Promise.resolve();
 function database(){return new Promise((resolve,reject)=>{const r=indexedDB.open('study-reminder-receipts',1);r.onupgradeneeded=()=>r.result.createObjectStore('receipts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)})}
 async function receipt(id,write=false){const db=await database();try{return await new Promise((resolve,reject)=>{const tx=db.transaction('receipts',write?'readwrite':'readonly'),store=tx.objectStore('receipts');const request=write?store.put(true,id):store.get(id);tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error)})}finally{db.close()}}
