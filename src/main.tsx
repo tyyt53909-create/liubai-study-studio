@@ -196,12 +196,16 @@ function App() {
         return a.priority_date === day ? -1 : 1;
       return b.created_at.localeCompare(a.created_at);
     });
-  const planTask = (t: Task, level: Level, on_date = day) =>
-    api("/tasks/" + t.id + "/plan", "PUT", {
-      level,
+  const planTask = (t: Task, level: Level, on_date = day) => {
+    const p = s.plans.find((p) => p.task_id === t.id);
+    const keepFixed = level === "DAY" && p?.level === "FIXED";
+    return api("/tasks/" + t.id + "/plan", "PUT", {
+      level: keepFixed ? "FIXED" : level,
       on_date: level === "UNSCHEDULED" ? null : on_date,
-      fixed_time: level === "FIXED" ? "20:00" : null,
+      fixed_time: keepFixed ? p.fixed_time : level === "FIXED" ? "20:00" : null,
+      remind_at_start: keepFixed ? !!p.remind_at_start : undefined,
     });
+  };
   const togglePriority = (t: Task) =>
     api("/tasks/" + t.id + "/priority", "PUT", {
       priority_date: t.priority_date === day ? null : day,
