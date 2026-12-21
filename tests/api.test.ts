@@ -1178,6 +1178,105 @@ test("overdue DAY/FIXED tasks are in the Today snapshot but outside today's capa
     await call(`/tasks/${t.id}/action`, "POST", { action: "cancel" });
 });
 
+test("history search filters task events and reviews literally, combined with subject and period", async () => {
+  await login();
+  const state = await call("/state");
+  const english = state.subjects.find((x: any) => x.name === "English");
+  const other = state.subjects.find((x: any) => x.name !== "English");
+  const topic = state.topics.find((x: any) => x.subject_id === english.id);
+  const target = await call(
+    "/tasks",
+    "POST",
+    { title: "History FindMe%_ essay", subject_id: english.id, bucket: "ENGLISH" },
+    201,
+  );
+  const decoy = await call(
+    "/tasks",
+    "POST",
+    { title: "History findme essay", subject_id: other.id },
+    201,
+  );
+  await call(`/tasks/${target.id}/action`, "POST", { action: "start" });
+  await call(`/tasks/${target.id}/action`, "POST", { action: "complete" });
+  const search = (q: string) => "&search=" + encodeURIComponent(q);
+
+  const found = await call("/history/tasks?period=week" + search("findme%_"));
+  assert.ok(found.items.length > 0);
+  assert.ok(found.items.every((e: any) => e.task_id === target.id));
+  assert.ok(found.items.some((e: any) => e.kind === "SESSION_STARTED"));
+  assert.ok(found.items.some((e: any) => e.kind === "COMPLETED"));
+  const both = await call("/history/tasks?period=all" + search("FINDME"));
+  assert.ok(both.items.some((e: any) => e.task_id === decoy.id));
+  const bySubject = await call(
+    `/history/tasks?subject=${other.id}` + search("findme"),
+  );
+  assert.ok(bySubject.items.length > 0);
+  assert.ok(bySubject.items.every((e: any) => e.task_id === decoy.id));
+  assert.equal(
+    (await call("/history/tasks?" + search("' OR 1=1 --").slice(1))).items.length,
+    0,
+  );
+  const archived = await call(
+    `/history/archive?status=COMPLETED&subject=${english.id}` + search("findme%_"),
+  );
+  assert.deepEqual(
+    archived.items.map((x: any) => x.id),
+    [target.id],
+  );
+
+  const reviewedAt = new Date().toISOString();
+  await call("/reviews", "POST", {
+    subject_id: english.id,
+    topic_id: topic.id,
+    reviewed_at: reviewedAt,
+    duration: 15,
+    note: "Paper 2 NoteNeedle_% draft",
+  }, 201);
+  const byNote = await call("/history/reviews?" + search("noteneedle_%").slice(1));
+  assert.equal(byNote.items.length, 1);
+  assert.equal(byNote.items[0].note, "Paper 2 NoteNeedle_% draft");
+  const byTopic = await call(
+    `/history/reviews?subject=${english.id}` + search(topic.name.toUpperCase()),
+  );
+  assert.ok(byTopic.items.length > 0);
+  assert.ok(byTopic.items.every((r: any) => r.topic_id === topic.id));
+  assert.equal(
+    (await call(`/history/reviews?subject=${other.id}` + search("noteneedle"))).items.length,
+    0,
+  );
+  await call("/history/tasks?search=" + "x".repeat(201), "GET", undefined, 400);
+  await call(`/tasks/${decoy.id}/action`, "POST", { action: "cancel" });
+});
+
+test("weekly picker and Today quick buttons send plans the server stores as intended", async () => {
+  await login();
+  const today = isoDay();
+  const planOf = async (id: string) =>
+    (await db.query("SELECT * FROM plans WHERE task_id=$1", [id])).rows[0];
+  const loose = await call("/tasks", "POST", { title: "Picker unscheduled" }, 201);
+  const weekly = await call("/tasks", "POST", { title: "Picker weekly" }, 201);
+  // 本週 quick button: WEEK with today's date is normalised to Monday.
+  await call(`/tasks/${weekly.id}/plan`, "PUT", { level: "WEEK", on_date: today });
+  const w = await planOf(weekly.id);
+  assert.equal(w.level, "WEEK");
+  const monday = (() => {
+    const n = new Date(`${today}T12:00:00+08:00`).getUTCDay();
+    return addDays(today, -((n + 6) % 7));
+  })();
+  assert.equal(w.on_date, monday);
+  // 安排任務到這天 / 明天 assign a specific date at DAY level.
+  const target = addDays(monday, 4);
+  for (const t of [loose, weekly]) {
+    await call(`/tasks/${t.id}/plan`, "PUT", { level: "DAY", on_date: target });
+    const p = await planOf(t.id);
+    assert.deepEqual([p.level, p.on_date, p.fixed_time], ["DAY", target, null]);
+  }
+  await call(`/tasks/${loose.id}/plan`, "PUT", { level: "DAY", on_date: addDays(today, 1) });
+  assert.equal((await planOf(loose.id)).on_date, addDays(today, 1));
+  for (const t of [loose, weekly])
+    await call(`/tasks/${t.id}/action`, "POST", { action: "cancel" });
+});
+
 
 test("locale can switch between Traditional Chinese and English", async () => {
   await login();

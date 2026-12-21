@@ -1,15 +1,18 @@
 import { ArrowRight, BookOpen, Clock, Leaf, Play, Plus } from "lucide-react";
 import {
+  addDays,
   finishEstimate,
   fmtMin,
   isoDay,
   overdueTasks,
   taskRemaining,
+  weekStart,
 } from "../../shared/domain";
 
 import { api } from "../lib/api";
 import { useUI } from "../lib/context";
 import { List, TaskCard } from "./Tasks";
+import { QuickMove } from "./Workflow";
 export function Ring() {
   const {
     s,
@@ -124,6 +127,15 @@ export function TodayPage({
     (t) => s.plans.find((p) => p.task_id === t.id)?.level === "UNSCHEDULED",
   );
   const overdue = overdueTasks(s, day).filter((t) => t.id !== activeTask?.id);
+  const weekTasks = open.filter((t) => {
+    const p = s.plans.find((p) => p.task_id === t.id);
+    return p?.level === "WEEK" && p.on_date === weekStart(day);
+  });
+  const plannedOpen = [...eng.planned, ...flex.planned].filter(
+    (t) => !["COMPLETED", "CANCELLED"].includes(t.status),
+  );
+  const overMinutes = Math.round(eng.over + flex.over);
+  const unestimated = plannedOpen.some((t) => t.estimated === null);
   return (
     <>
       {activeTask && (
@@ -207,6 +219,44 @@ export function TodayPage({
               </div>
             </section>
           )}
+          {weekTasks.length > 0 && (
+            <details className="week-tasks">
+              <summary>
+                本週任務 <span className="count">{weekTasks.length}</span>
+                <span className="muted">未定哪天</span>
+              </summary>
+              <ul>
+                {weekTasks.map((t) => (
+                  <li className="inbox-row" key={t.id}>
+                    <button data-task-id={t.id} onClick={() => setSelected(t.id)}>
+                      {t.title}
+                      <span>
+                        {s.subjects.find((x) => x.id === t.subject_id)?.name ??
+                          "未分類"}{" "}
+                        ·{" "}
+                        {t.estimated === null
+                          ? "未估時"
+                          : fmtMin(t.remaining) + " 分鐘"}
+                      </span>
+                    </button>
+                    <button
+                      className="small"
+                      aria-label={"選入今天 " + t.title}
+                      disabled={busy}
+                      onClick={() =>
+                        run(
+                          () => planTask(t, "DAY"),
+                          () => setNotice(`已把「${t.title}」選入今天。`),
+                        )
+                      }
+                    >
+                      <Plus size={14} aria-hidden="true" /> 選入今天
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
         </section>
         <aside className="today-aside">
           <div className="section-heading">
@@ -215,7 +265,7 @@ export function TodayPage({
           </div>
           {unscheduled.slice(0, 3).map((t) => (
             <div className="inbox-row" key={t.id}>
-              <button onClick={() => setSelected(t.id)}>
+              <button data-task-id={t.id} onClick={() => setSelected(t.id)}>
                 {t.title}
                 <span>
                   {s.subjects.find((x) => x.id === t.subject_id)?.name ??
@@ -226,14 +276,31 @@ export function TodayPage({
                     : fmtMin(t.remaining) + " 分鐘"}
                 </span>
               </button>
-              <button
-                className="icon-button"
-                aria-label={"選入今天 " + t.title}
-                disabled={busy}
-                onClick={() => run(() => planTask(t, "DAY"))}
-              >
-                <Plus size={17} />
-              </button>
+              <div className="inbox-actions" aria-label={`安排 ${t.title}`} role="group">
+                {(
+                  [
+                    ["今天", "DAY", day, "選入今天 "],
+                    ["明天", "DAY", addDays(day, 1), "安排到明天 "],
+                    ["本週", "WEEK", weekStart(day), "安排到本週 "],
+                  ] as const
+                ).map(([label, level, on, aria]) => (
+                  <button
+                    key={label}
+                    className="small"
+                    aria-label={aria + t.title}
+                    disabled={busy}
+                    onClick={() =>
+                      run(
+                        () => planTask(t, level, on),
+                        () => setNotice(`已安排「${t.title}」：${label}`),
+                      )
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+                <QuickMove t={t} />
+              </div>
             </div>
           ))}
           {!unscheduled.length && (
@@ -259,7 +326,19 @@ export function TodayPage({
         </aside>
       </div>
       <details className="capacity-details">
-        <summary>查看時間容量與完成推算</summary>
+        <summary>
+          查看時間容量與完成推算
+          {(overMinutes > 0 || unestimated) && (
+            <span className="summary-flag">
+              {[
+                overMinutes > 0 && `已超額 ${overMinutes} 分鐘`,
+                unestimated && "尚有未估時任務",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
+        </summary>
         <section className="today-overview">
           <Ring />
           <div className="capacity-info">
@@ -324,11 +403,7 @@ export function TodayPage({
                 指定時間有衝突：{finish.collisions.join("、")}
               </p>
             )}
-            {[...eng.planned, ...flex.planned].some(
-              (t) =>
-                t.estimated === null &&
-                !["COMPLETED", "CANCELLED"].includes(t.status),
-            ) && (
+            {unestimated && (
               <p className="hint">
                 有任務尚未估時，容量與完成推算未包含這些任務的剩餘工作。
               </p>
