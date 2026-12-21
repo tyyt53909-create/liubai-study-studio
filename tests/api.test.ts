@@ -1069,3 +1069,21 @@ test("password can be changed and other sessions are revoked", async () => {
   cookie = "";
   await login();
 });
+
+test("local login accepts the 127.0.0.1 alias of a localhost origin", async () => {
+  const alias = new URL(base);
+  alias.hostname = "127.0.0.1";
+  const attempt = (origin: string) =>
+    fetch(base + "/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: origin },
+      body: JSON.stringify({ password: process.env.TEST_PASSWORD }),
+    });
+  const ok = await attempt(alias.origin);
+  assert.equal(ok.status, 200, JSON.stringify(await ok.json()));
+  alias.port = String(Number(alias.port) + 1);
+  const otherPort = await attempt(alias.origin);
+  assert.equal(otherPort.status, 403);
+  assert.equal((await otherPort.json()).error, "只接受本網站的操作");
+  assert.equal((await attempt("http://evil.example")).status, 403);
+});
