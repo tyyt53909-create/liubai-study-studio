@@ -538,6 +538,23 @@ nav button.current small {
   align-items: center;
   gap: 4px;
 }
+.overdue-tag {
+  font-size: 0.67rem;
+  color: oklch(0.45 0.1 75);
+  border: 1px solid var(--ochre);
+  padding: 0 5px;
+  border-radius: 4px;
+  margin-left: 2px;
+}
+.overdue-section {
+  margin-top: 28px;
+}
+.overdue-section > .section-heading {
+  margin-bottom: 6px;
+}
+.overdue-section > .hint {
+  margin-bottom: 12px;
+}
 .task-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1584,10 +1601,6 @@ details[open] > summary svg:last-child {
   white-space: nowrap;
 }
 @media (max-width: 760px) {
-  .sidebar {
-    padding: 0;
-    border: 0;
-  }
   .task-start-time {
     margin-left: 18px;
     padding: 0;
@@ -1823,5 +1836,131 @@ details[open] > summary svg:last-child {
     bottom: 140px;
     right: 50%;
     transform: translateX(50%);
+/* Brand mark stays quiet: outline mark, no tagline on narrow screens. */
+.sidebar .brand {
+  margin-bottom: 0;
+}
+@media (max-width: 760px) {
+  .sidebar {
+    padding: 12px 20px 11px;
+  }
+  .sidebar .brand {
+    font-size: 1.15rem;
+  }
+  .sidebar .brand-mark {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+  .sidebar .brand-mark svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+.editor:focus {
+  outline: none;
+}
+.editor:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 3px;
+}
+
+.task-filter-scroll {
+  position: relative;
+  border-radius: 10px;
+}
+.task-filter-scroll::before,
+.task-filter-scroll::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 36px;
+  pointer-events: none;
+  opacity: 0;
+  z-index: 1;
+}
+.task-filter-scroll::before {
+  left: 0;
+  border-radius: 10px 0 0 10px;
+  background: linear-gradient(to right, var(--surface) 20%, transparent);
+}
+.task-filter-scroll::after {
+  right: 0;
+  border-radius: 0 10px 10px 0;
+  background: linear-gradient(to left, var(--surface) 20%, transparent);
+}
+.task-filter-scroll[data-more-start]::before,
+.task-filter-scroll[data-more-end]::after {
+  opacity: 1;
+}
+.task-filter-tabs {
+  scrollbar-width: none;
+}
+.task-filter-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.active-bar .active-complete svg {
+  flex: none;
+}
+
+/* Touch layouts: 44px targets for the frequent controls only. */
+@media (max-width: 760px), (pointer: coarse) {
+  .page-header > .primary,
+  .task-actions .small,
+  .task-actions .icon-button,
+  .quick-move > summary,
+  .active-bar button {
+    min-height: 44px;
+  }
+  .task-actions .icon-button,
+  .active-bar button:not(.active-title) {
+    min-width: 44px;
+  }
+  .quick-move > summary {
+    padding-block: 0;
+  }
+}
+
+@media (max-width: 760px) {
+  .page-header > .primary {
+    padding-inline: 12px;
+  }
+  .task-filter-tabs {
+    padding-bottom: 4px;
+  }
+  /* Keep 儲存任務 in reach above the bottom nav (and the timer bar). */
+  .editor .capture-footer {
+    position: sticky;
+    bottom: calc(62px + env(safe-area-inset-bottom));
+    z-index: 5;
+    margin: 14px -15px -18px;
+    padding: 10px 15px 12px;
+    background: var(--bg);
+    border-top: 1px solid var(--line);
+    border-radius: 0 0 12px 12px;
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+  .has-active-bar .editor .capture-footer {
+    bottom: calc(150px + env(safe-area-inset-bottom));
+  }
+  .editor .capture-footer > span {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+  .editor .capture-footer > button {
+    flex: none;
+    min-height: 44px;
+  }
+  .active-bar {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .active-bar .active-title {
+    margin-right: 2px;
   }
 }

@@ -28,7 +28,12 @@ export function ConfirmDelete({
         onConfirm();
       }}
       onBlur={() => setArmed(false)}
-      onKeyDown={(e) => e.key === "Escape" && setArmed(false)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          setArmed(false);
+        }
+      }}
     >
       確認刪除
     </button>

@@ -3,6 +3,7 @@ import path from "node:path";
 import { z } from "zod";
 import { configureAuth } from "./auth.ts";
 import { migrate, pool } from "./db.ts";
+import { allowedOrigins } from "./origin.ts";
 import history from "./routes/history.ts";
 import reminders, { startReminderWorker } from "./routes/reminders.ts";
 import reviews from "./routes/reviews.ts";
@@ -25,8 +26,10 @@ app.use("/api", (req, res, next) => {
   const origin = req.headers.origin;
   if (
     origin &&
-    origin !==
-      new URL(process.env.PUBLIC_ORIGIN || `http://${req.headers.host}`).origin
+    !allowedOrigins(
+      process.env.PUBLIC_ORIGIN || `http://${req.headers.host}`,
+      process.env.PRIVATE_DEPLOYMENT === "true",
+    ).includes(origin)
   )
     return res.status(403).json({ error: "只接受本網站的操作" });
   if (req.headers["sec-fetch-site"] === "cross-site")

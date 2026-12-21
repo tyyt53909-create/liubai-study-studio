@@ -136,7 +136,10 @@ export function Subjects() {
             );
           }}
           onKeyDown={(e) => {
-            if (e.key === "Escape") setEditingSubject(false);
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setEditingSubject(false);
+            }
           }}
         >
           <label>
