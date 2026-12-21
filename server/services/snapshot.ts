@@ -37,6 +37,14 @@ export async function snapshot(c: PoolClient, selected?: string) {
       [ids, start, end],
     )
   ).rows;
+  const checkpoints = (
+    await c.query(
+      `SELECT DISTINCT ON (task_id) task_id, note FROM sessions
+       WHERE task_id=ANY($1::uuid[]) AND note<>''
+       ORDER BY task_id, COALESCE(ended_at, started_at) DESC, id DESC`,
+      [ids],
+    )
+  ).rows;
   return {
     now: new Date().toISOString(),
     pushKey: process.env.VAPID_PUBLIC_KEY || null,
@@ -64,6 +72,9 @@ export async function snapshot(c: PoolClient, selected?: string) {
     exams: await examSummaries(c),
     totals: Object.fromEntries(
       totals.map((t) => [t.task_id, { total: t.total, today: t.today, day }]),
+    ),
+    checkpoints: Object.fromEntries(
+      checkpoints.map((row) => [row.task_id, row.note]),
     ),
     ...(await (async () => {
       const settings = (await c.query("SELECT routine,locale FROM settings WHERE id=1")).rows[0];

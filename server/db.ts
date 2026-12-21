@@ -45,6 +45,12 @@ export async function migrate() {
     );
     await c.query(
       await readFile(
+        new URL("./migrations/007-focus-sessions.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await c.query(
+      await readFile(
         new URL("./migrations/008-review-cycle.sql", import.meta.url),
         "utf8",
       ),

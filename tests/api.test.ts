@@ -2086,3 +2086,324 @@ test("review workspace schedules optional follow-ups and orders least-recently-r
     await call("/subjects/" + english.id, "PATCH", originalEnglish);
   }
 });
+
+async function snapshot() {
+  const r = await fetch(base + "/api/state", { headers: { Cookie: cookie } });
+  assert.equal(r.status, 200);
+  return r.json();
+}
+
+test("focus session notes, manual logs, adjustments and auth stay consistent", async () => {
+  await login();
+  const leftover = (await snapshot()).sessions.find((x: any) =>
+    ["RUNNING", "PAUSED"].includes(x.state),
+  );
+  if (leftover)
+    await call("/tasks/" + leftover.task_id + "/action", "POST", {
+      action: "stop",
+    });
+  const state = await call("/state");
+  const subject = state.subjects.find((x: any) => x.name === "Chinese");
+  const topic = state.topics.find(
+    (x: any) => x.subject_id === subject.id && x.name === "Writing",
+  );
+  const prefix = "Focus-" + Date.now();
+  const t = await call(
+    "/tasks",
+    "POST",
+    {
+      title: prefix + " paper",
+      subject_id: subject.id,
+      topic_id: topic.id,
+      estimated: 90,
+    },
+    201,
+  );
+
+  await call("/tasks/" + t.id + "/action", "POST", { action: "start" });
+  await db.query(
+    "UPDATE intervals SET start_at=$2 WHERE session_id IN (SELECT id FROM sessions WHERE task_id=$1) AND end_at IS NULL",
+    [t.id, new Date(Date.now() - 12 * 60000)],
+  );
+  await call("/tasks/" + t.id + "/action", "POST", {
+    action: "pause",
+    note: "做到 P.42 Q3",
+  });
+  let snap = await snapshot();
+  const paused = snap.sessions.find((x: any) => x.task_id === t.id);
+  assert.equal(paused.state, "PAUSED");
+  assert.equal(paused.note, "做到 P.42 Q3");
+  assert.equal(snap.checkpoints[t.id], "做到 P.42 Q3");
+  const pausedActual = taskActual(
+    {
+      ...snap,
+      sessions: (
+        await db.query("SELECT * FROM sessions WHERE task_id=$1", [t.id])
+      ).rows,
+      intervals: (
+        await db.query(
+          "SELECT i.* FROM intervals i JOIN sessions s ON s.id=i.session_id WHERE s.task_id=$1",
+          [t.id],
+        )
+      ).rows,
+      totals: undefined,
+    },
+    t.id,
+    Date.now(),
+  );
+  assert.ok(pausedActual >= 12 && pausedActual < 12.2);
+
+  await call("/sessions/" + paused.id, "PATCH", { note: "卡住呢題下次再睇" });
+  snap = await snapshot();
+  assert.equal(snap.checkpoints[t.id], "卡住呢題下次再睇");
+
+  await call("/tasks/" + t.id + "/action", "POST", { action: "resume" });
+  await call("/tasks/" + t.id + "/action", "POST", {
+    action: "stop",
+    note: "做到 P.42 Q3",
+  });
+  const stopped = (
+    await db.query("SELECT * FROM sessions WHERE task_id=$1", [t.id])
+  ).rows[0];
+  assert.equal(stopped.state, "STOPPED");
+  assert.equal(stopped.note, "做到 P.42 Q3");
+  const history = await call("/history/tasks?task=" + t.id);
+  const stopEvent = history.items.find((e: any) => e.kind === "SESSION_STOPPED");
+  assert.equal(stopEvent.session_note, "做到 P.42 Q3");
+  const pauseEvent = history.items.find((e: any) => e.kind === "SESSION_PAUSED");
+  assert.equal(pauseEvent.session_note, "做到 P.42 Q3");
+
+  const beforeManual = Number(
+    (await db.query("SELECT remaining FROM tasks WHERE id=$1", [t.id])).rows[0]
+      .remaining,
+  );
+  const logged = await call(
+    "/tasks/" + t.id + "/sessions",
+    "POST",
+    {
+      duration: 25,
+      date: isoDay(),
+      start_time: "09:00",
+      note: "紙本練習",
+    },
+    201,
+  );
+  assert.equal(logged.source, "MANUAL");
+  assert.equal(logged.note, "紙本練習");
+  assert.ok(Math.abs(logged.duration - 25) < 0.05);
+  const afterManual = (
+    await db.query("SELECT remaining,status FROM tasks WHERE id=$1", [t.id])
+  ).rows[0];
+  assert.equal(afterManual.status, "IN_PROGRESS");
+  assert.ok(Math.abs(beforeManual - afterManual.remaining - 25) < 0.05);
+  snap = await snapshot();
+  assert.equal(snap.checkpoints[t.id], "做到 P.42 Q3");
+  const todayWire = await snapshot();
+  const todayActual = taskActual(
+    todayWire,
+    t.id,
+    Date.parse(todayWire.now),
+    isoDay(),
+  );
+  assert.ok(todayActual >= 25);
+
+  const listed = await call("/tasks/" + t.id + "/sessions");
+  assert.ok(
+    listed.items.some((x: any) => x.id === logged.id && x.duration >= 24.9),
+  );
+
+  const recent = await call(
+    "/tasks/" + t.id + "/sessions",
+    "POST",
+    { duration: 15, note: "剛補錄" },
+    201,
+  );
+  const extended = await call("/sessions/" + recent.id, "PATCH", {
+    duration: 18,
+  });
+  assert.ok(Math.abs(extended.duration - 18) < 0.05);
+  assert.ok(new Date(extended.ended_at).getTime() <= Date.now() + 60000);
+  await call("/sessions/" + recent.id, "DELETE");
+  await call("/sessions/" + logged.id, "PATCH", {
+    duration: 40,
+    note: "紙本練習改 40 分鐘",
+  });
+  const afterEdit = (
+    await db.query("SELECT remaining FROM tasks WHERE id=$1", [t.id])
+  ).rows[0];
+  assert.ok(Math.abs(afterManual.remaining - afterEdit.remaining - 15) < 0.05);
+  const review = (
+    await db.query("SELECT * FROM reviews WHERE session_id=$1", [logged.id])
+  ).rows[0];
+  assert.ok(review);
+  assert.ok(Math.abs(review.duration - 40) < 0.05);
+
+  const exam = await call(
+    "/exams",
+    "POST",
+    { title: prefix + " exam", subject_id: subject.id },
+    201,
+  );
+  await call("/exams/" + exam.id + "/tasks", "POST", { task_id: t.id }, 201);
+  let detail = await call("/exams/" + exam.id);
+  assert.ok(detail.exam.logged >= 50);
+  const coverage = detail.coverage.find((x: any) => x.subject_id === subject.id);
+  assert.ok(coverage.last_at);
+
+  await call("/sessions/" + logged.id, "DELETE");
+  const afterDelete = (
+    await db.query("SELECT remaining FROM tasks WHERE id=$1", [t.id])
+  ).rows[0];
+  assert.ok(Math.abs(afterDelete.remaining - beforeManual) < 0.05);
+  assert.equal(
+    (await db.query("SELECT 1 FROM sessions WHERE id=$1", [logged.id])).rowCount,
+    0,
+  );
+  assert.equal(
+    (await db.query("SELECT 1 FROM reviews WHERE session_id=$1", [logged.id]))
+      .rowCount,
+    0,
+  );
+  detail = await call("/exams/" + exam.id);
+  assert.ok(detail.exam.logged < 50);
+
+  await call("/tasks/" + t.id + "/sessions", "POST", { duration: 0 }, 400);
+  await call("/tasks/" + t.id + "/sessions", "POST", { duration: 2000 }, 400);
+  await call(
+    "/tasks/" + t.id + "/sessions",
+    "POST",
+    { duration: 10, date: isoDay() },
+    400,
+  );
+  await call(
+    "/tasks/" + t.id + "/sessions",
+    "POST",
+    { started_at: "2099-01-01T10:00:00+08:00", duration: 10 },
+    400,
+  );
+  await call(
+    "/tasks/" + t.id + "/action",
+    "POST",
+    {
+      action: "pause",
+      note: "x".repeat(201),
+    },
+    400,
+  );
+  await call("/sessions/" + stopped.id, "PATCH", {}, 400);
+  await call("/sessions/not-a-uuid", "PATCH", { note: "x" }, 400);
+
+  await call("/tasks/" + t.id + "/action", "POST", { action: "start" });
+  const live = (
+    await db.query(
+      "SELECT id FROM sessions WHERE task_id=$1 AND state IN ('RUNNING','PAUSED')",
+      [t.id],
+    )
+  ).rows[0];
+  await call("/sessions/" + live.id, "PATCH", { duration: 15 }, 400);
+  await call("/sessions/" + live.id, "DELETE", undefined, 400);
+  await call("/sessions/" + live.id, "PATCH", { note: "專注中記下" });
+  await call("/tasks/" + t.id + "/action", "POST", { action: "stop" });
+
+  const cancelled = await call(
+    "/tasks",
+    "POST",
+    { title: prefix + " cancelled", subject_id: subject.id },
+    201,
+  );
+  await call("/tasks/" + cancelled.id + "/action", "POST", { action: "cancel" });
+  await call(
+    "/tasks/" + cancelled.id + "/sessions",
+    "POST",
+    { duration: 10 },
+    400,
+  );
+
+  const completed = await call(
+    "/tasks",
+    "POST",
+    {
+      title: prefix + " done",
+      subject_id: subject.id,
+      estimated: 30,
+    },
+    201,
+  );
+  await call("/tasks/" + completed.id + "/action", "POST", {
+    action: "complete",
+  });
+  const late = await call(
+    "/tasks/" + completed.id + "/sessions",
+    "POST",
+    { duration: 18, note: "完成後補回紙本" },
+    201,
+  );
+  assert.equal(
+    (await db.query("SELECT remaining FROM tasks WHERE id=$1", [completed.id]))
+      .rows[0].remaining,
+    0,
+  );
+  const doneWire = await snapshot();
+  assert.ok(taskActual(doneWire, completed.id, Date.parse(doneWire.now)) >= 18);
+  await call("/sessions/" + late.id, "DELETE");
+
+  for (const path of [
+    "/tasks/" + t.id + "/sessions",
+    "/sessions/" + stopped.id,
+  ]) {
+    assert.equal((await fetch(base + "/api" + path)).status, 401);
+  }
+  assert.equal(
+    (
+      await fetch(base + "/api/tasks/" + t.id + "/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ duration: 10 }),
+      })
+    ).status,
+    401,
+  );
+  const cross = await fetch(base + "/api/tasks/" + t.id + "/sessions", {
+    method: "POST",
+    headers: {
+      Origin: "https://attacker.invalid",
+      "Content-Type": "application/json",
+      Cookie: cookie,
+    },
+    body: JSON.stringify({ duration: 10 }),
+  });
+  assert.equal(cross.status, 403);
+  const crossPatch = await fetch(base + "/api/sessions/" + stopped.id, {
+    method: "PATCH",
+    headers: {
+      Origin: "https://attacker.invalid",
+      "Content-Type": "application/json",
+      Cookie: cookie,
+    },
+    body: JSON.stringify({ note: "nope" }),
+  });
+  assert.equal(crossPatch.status, 403);
+
+  await call("/tasks/" + t.id + "/action", "POST", { action: "complete" });
+  await call("/exams/" + exam.id, "DELETE");
+});
+
+test("007-focus-sessions migration is idempotent and preserves notes", async () => {
+  const sql = await readFile("server/migrations/007-focus-sessions.sql", "utf8");
+  const before = (
+    await db.query("SELECT id, note, source FROM sessions ORDER BY id LIMIT 20")
+  ).rows;
+  await db.query(sql);
+  await db.query(sql);
+  const after = (
+    await db.query("SELECT id, note, source FROM sessions ORDER BY id LIMIT 20")
+  ).rows;
+  assert.deepEqual(after, before);
+  const cols = (
+    await db.query(
+      "SELECT column_name FROM information_schema.columns WHERE table_name='sessions' AND column_name IN ('note','source') ORDER BY column_name",
+    )
+  ).rows.map((r: { column_name: string }) => r.column_name);
+  assert.deepEqual(cols, ["note", "source"]);
+});
+

@@ -25,7 +25,9 @@ import { localDateTime } from "../lib/time";
 import { ExamLinks } from "./Exams";
 import { Timeline } from "./History";
 import { ScheduleReview } from "./Reviews";
+import { SessionLog } from "./SessionLog";
 import { QuickMove, NextTask } from "./Workflow";
+import { checkpointOf } from "../lib/session";
 export function Detail({ t }: { t: Task }) {
   const {
     s,
@@ -43,6 +45,7 @@ export function Detail({ t }: { t: Task }) {
     setSelected,
     setCapture,
     setNotice,
+    setFocus,
   } = useUI();
   const dict = i18n(s!.locale);
   const plan = s!.plans.find((p) => p.task_id === t.id)!;
@@ -67,6 +70,9 @@ export function Detail({ t }: { t: Task }) {
     [isReview, setIsReview] = useState(t.is_review),
     [linked, setLinked] = useState(
       plan.level === "FIXED" ? !!plan.remind_at_start : true,
+    ),
+    [checkpoint, setCheckpoint] = useState(
+      active?.task_id === t.id ? active.note || checkpointOf(s!, t.id) : checkpointOf(s!, t.id),
     );
   const remainingFocused = useRef(false);
   useEffect(() => {
@@ -85,7 +91,13 @@ export function Detail({ t }: { t: Task }) {
   }, [liveRemaining, remainingDirty]);
   const ended = ["COMPLETED", "CANCELLED"].includes(t.status);
   const running = activeTask?.id === t.id && active?.state === "RUNNING";
+  const sessionHere = activeTask?.id === t.id;
+  const lastNote = checkpointOf(s!, t.id);
   const subs = s!.subtasks.filter((x) => x.task_id === t.id);
+  const actionBody = (action: string) => ({
+    action,
+    ...(sessionHere && checkpoint.trim() ? { note: checkpoint.trim() } : {}),
+  });
   return (
     <section className="editor task-detail" aria-label="任務詳情" tabIndex={-1}>
       <div className="section-heading">
@@ -113,12 +125,13 @@ export function Detail({ t }: { t: Task }) {
               onClick={() =>
                 run(() =>
                   api("/tasks/" + t.id + "/action", "POST", {
-                    action:
+                    ...actionBody(
                       activeTask?.id === t.id
                         ? active?.state === "RUNNING"
                           ? "pause"
                           : "resume"
                         : "start",
+                    ),
                   }),
                 )
               }
@@ -140,7 +153,7 @@ export function Detail({ t }: { t: Task }) {
               disabled={busy}
               onClick={() =>
                 run(() =>
-                  api("/tasks/" + t.id + "/action", "POST", { action: "stop" }),
+                  api("/tasks/" + t.id + "/action", "POST", actionBody("stop")),
                 )
               }
             >
@@ -150,9 +163,7 @@ export function Detail({ t }: { t: Task }) {
               disabled={busy}
               onClick={() =>
                 run(() =>
-                  api("/tasks/" + t.id + "/action", "POST", {
-                    action: "complete",
-                  }),
+                  api("/tasks/" + t.id + "/action", "POST", actionBody("complete")),
                 )
               }
             >
@@ -162,6 +173,29 @@ export function Detail({ t }: { t: Task }) {
           <p className="hint">
             暫停不計時；暫時停止會保存本次學習，下次可繼續。
           </p>
+          {sessionHere && (
+            <button
+              className="small"
+              disabled={busy}
+              onClick={() => setFocus(true)}
+            >
+              進入專注模式
+            </button>
+          )}
+          {lastNote && (
+            <p className="checkpoint-note">上次：{lastNote}</p>
+          )}
+          {sessionHere && (
+            <label>
+              續讀備註（可選）
+              <input
+                maxLength={200}
+                placeholder="例如：做到 P.42 Q3"
+                value={checkpoint}
+                onChange={(e) => setCheckpoint(e.target.value)}
+              />
+            </label>
+          )}
           <div className="detail-quick-actions">
             <button
               disabled={busy}
@@ -580,7 +614,9 @@ export function Detail({ t }: { t: Task }) {
         </>
       )}
       {ended && t.note && <p>{t.note}</p>}
+      {ended && lastNote && <p className="checkpoint-note">上次：{lastNote}</p>}
       <ExamLinks t={t} />
+      <SessionLog task={t} />
       <Timeline task={t} />
     </section>
   );
